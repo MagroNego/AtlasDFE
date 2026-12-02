@@ -91,7 +91,7 @@ def test_summary_enriched_by_import_and_full_consultation(tmp_path):
     <nProt>135260000000001</nProt></resEvento>'''.encode()
     event = parse_documento_distribuido(summary, '000000000000001', 'resEvento')
     banco = BancoManifestacoes(str(cfg.database_path))
-    assert banco.salvar_retorno(CNPJ_PADRAO, RetornoDistribuicao(138, 'ok', '1', '1', (event,))) == 1
+    assert banco.salvar_retorno(CNPJ_PADRAO, RetornoDistribuicao(138, 'ok', '1', '1', (event,))) == 0
     banco.fechar()
     assert batch(cfg, tmp_path, [cce()])['duplicadas'] == 1
     events = consultar_eventos(cfg.database_path, CNPJ_PADRAO, normalizar_filtros(chave=KEY)).eventos
@@ -173,10 +173,10 @@ def test_correction_attached_to_note_row_with_pagination_and_filters(tmp_path):
     assert [c.sequencia for c in result.eventos[0].cartas_correcao] == ['2', '1']
     assert result.eventos[0].cartas_correcao[0].correcao == CORRECAO
     assert len(consultar_eventos_exportacao(cfg.database_path, CNPJ_PADRAO, filtros)) == 3
-    # O filtro de CC-e ainda encontra a nota, sem uma linha chamada Carta de Correção.
+    # O filtro de CC-e mostra a carta com os dados do evento.
     filtered = consultar_eventos(cfg.database_path, CNPJ_PADRAO,
         normalizar_filtros(chave=KEY, codigo='110110'), agrupar_cartas=True)
-    assert filtered.total == 1 and filtered.eventos[0].codigo != '110110'
+    assert filtered.total == 1 and filtered.eventos[0].codigo == '110110'
     assert len(filtered.eventos[0].cartas_correcao) == 2
 
 
@@ -192,7 +192,7 @@ def test_only_cce_still_shows_note_and_icon_in_html(tmp_path):
         page = client.get('/consulta?chave=' + KEY)
     assert page.status_code == 200
     assert page.text.count('data-cce-open') == 1
-    assert '<strong>Carta de Correção</strong>' not in page.text
+    assert '<strong>Carta de Correção</strong>' in page.text
     assert page.text.count('class="cce-text"') == 2
     assert '07/10/2026 09:01:00' in page.text and CORRECAO in page.text
 

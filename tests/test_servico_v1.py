@@ -7,7 +7,7 @@ from nfe_consulta.config import CNPJ_PADRAO
 from nfe_consulta.servico import ParametrosConsulta, executar_consulta
 
 
-CHAVE = "33260812345678000199550010000917791147439711"
+CHAVE = "33260816840128000101550010000917791147439711"
 
 
 def test_servico_local_gera_planilha_sem_acessar_sefaz(tmp_path, monkeypatch):

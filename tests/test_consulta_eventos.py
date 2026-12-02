@@ -10,7 +10,7 @@ from nfe_consulta.web.consulta_local import (
 
 
 CNPJ = "16840128000101"
-CHAVE = "33260812345678000199550010000917791147439711"
+CHAVE = "33260816840128000101550010000917791147439711"
 
 
 @pytest.mark.parametrize("entrada", ["01/02", "0102"])

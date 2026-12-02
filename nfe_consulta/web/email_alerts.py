@@ -13,6 +13,7 @@ from email.message import EmailMessage
 from pathlib import Path
 
 from nfe_consulta.banco import BancoManifestacoes
+from nfe_consulta.config import CNPJ_PADRAO
 
 
 EMAIL_PATTERN = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
@@ -106,7 +107,7 @@ def contar_pendentes(settings) -> int | None:
         return None
     banco = BancoManifestacoes(str(caminho), senha=settings.current_database_password())
     try:
-        return banco.contar_notificacoes_pendentes()
+        return banco.contar_notificacoes_pendentes(cnpj=CNPJ_PADRAO)
     finally:
         banco.fechar()
 
@@ -188,7 +189,8 @@ def _enviar_pendentes_sem_lock(settings, audit, *, limite: int) -> int:
     enviados = 0
     try:
         banco.cancelar_destinatarios_removidos(tuple(ativos))
-        for id_, destinatario, chave, data, protocolo, codigo in banco.notificacoes_pendentes(limite, incluir_codigo=True):
+        for id_, destinatario, chave, data, protocolo, codigo in banco.notificacoes_pendentes(
+                limite, incluir_codigo=True, cnpj=CNPJ_PADRAO):
             if codigo != "210240":
                 banco.cancelar_notificacao(id_, "evento_alerta_desativado")
                 continue

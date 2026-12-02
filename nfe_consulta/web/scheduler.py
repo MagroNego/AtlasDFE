@@ -235,6 +235,8 @@ async def _executar_sincronizacao_automatica(
             manifestacoes_atuais=getattr(resumo, "manifestacoes_atuais", None),
             documentos_recuperados=getattr(resumo, "documentos_recuperados", None),
             manifestacoes_recuperadas=getattr(resumo, "manifestacoes_recuperadas", None),
+            cartas_correcao_atuais=getattr(resumo, "cartas_correcao_atuais", None),
+            cartas_correcao_recuperadas=getattr(resumo, "cartas_correcao_recuperadas", None),
             ult_nsu=resumo.ult_nsu,
             max_nsu=resumo.max_nsu,
             somente_recuperacao=getattr(resumo, "somente_recuperacao", False),

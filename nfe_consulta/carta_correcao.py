@@ -3,6 +3,7 @@ from datetime import datetime
 import re
 
 from nfe_consulta.cancelamento import child, text
+from nfe_consulta.escopo_fiscal import nfe_propria
 from nfe_consulta.modelos import Manifestacao
 
 CODIGO = '110110'
@@ -48,7 +49,7 @@ def read_corrections(root, expected_cnpj=None, *, nsu='', schema='', allow_summa
     key = text(event, 'chNFe')
     if not re.fullmatch(r'[0-9]{44}', key) or key[20:22] != '55':
         raise ValueError('Chave inválida para CC-e.')
-    if expected_cnpj is not None and key[6:20] != expected_cnpj:
+    if expected_cnpj is not None and not nfe_propria(key, expected_cnpj):
         raise ValueError('CC-e de outro emitente.')
     seq = text(event, 'nSeqEvento')
     correction = '' if summary else text(child(event, 'detEvento'), 'xCorrecao')
@@ -74,6 +75,8 @@ def read_corrections(root, expected_cnpj=None, *, nsu='', schema='', allow_summa
 
 def save_correction(conn, cnpj, key, event):
     """Uma mesma CC-e importada e distribuída é um único evento."""
+    if not nfe_propria(key, cnpj):
+        return False
     conn.execute('''INSERT INTO cartas_correcao(cnpj,chave,protocolo,sequencia,correcao)
         VALUES (?,?,?,?,?) ON CONFLICT(cnpj,chave,protocolo) DO UPDATE SET
         sequencia=CASE WHEN cartas_correcao.sequencia='' THEN excluded.sequencia ELSE cartas_correcao.sequencia END,

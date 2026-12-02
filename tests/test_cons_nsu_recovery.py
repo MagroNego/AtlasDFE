@@ -7,7 +7,7 @@ from nfe_consulta.recuperacao_nsu import recuperar_intervalos
 from nfe_consulta.web.status_view import read_web_status
 
 CNPJ='16840128000101'
-CHAVE='35260123456789000123550010000012341000012345'
+CHAVE='35260116840128000101550010000012341000012345'
 
 def resposta(nsu, status=138):
     evento=f'<resEvento><chNFe>{CHAVE}</chNFe><tpEvento>210210</tpEvento><dhEvento>2026-10-09T10:00:00-03:00</dhEvento></resEvento>'

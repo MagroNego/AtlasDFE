@@ -4,7 +4,9 @@ from pathlib import Path
 from nfe_consulta.seguranca_banco import abrir_banco
 from nfe_consulta.cte import SCHEMA as CTE_SCHEMA, save_events, linked_ctes
 from nfe_consulta.cancelamento import cancelled_keys
-from nfe_consulta.carta_correcao import SCHEMA as CORRECTION_SCHEMA, save_correction
+from nfe_consulta.carta_correcao import CODIGO as CODIGO_CCE, SCHEMA as CORRECTION_SCHEMA, save_correction
+from nfe_consulta.escopo_fiscal import nfe_propria, nfe_propria_sql
+from nfe_consulta.parser import DESCRICOES as MANIFESTACOES_DESTINATARIO
 from nfe_consulta.indices_consulta import criar_indices_manifestacoes
 
 from nfe_consulta.modelos import (
@@ -351,8 +353,8 @@ class BancoManifestacoes:
                     (cnpj, info.chave, info.emitente, int(info.cancelada)),
                 )
             for chave, evento in retorno.manifestacoes:
-                if evento.codigo == '110110':
-                    inseridos += save_correction(self.conexao, cnpj, chave, evento)
+                if evento.codigo == CODIGO_CCE:
+                    save_correction(self.conexao, cnpj, chave, evento)
                     continue
                 cursor = self.conexao.execute(
                     """
@@ -371,13 +373,15 @@ class BancoManifestacoes:
                         evento.schema,
                     ),
                 )
-                inseridos += cursor.rowcount
+                if nfe_propria(chave, cnpj) and evento.codigo in MANIFESTACOES_DESTINATARIO:
+                    inseridos += cursor.rowcount
         return inseridos
 
     def salvar_retorno(
         self, cnpj: str, retorno: RetornoDistribuicao,
         destinatarios_alerta: tuple[str, ...] = (),
         *, resposta_id: int | None = None, atualizar_estado: bool = True, consulta_nsu_id: int | None = None,
+        estatisticas: dict[str, int] | None = None,
     ) -> int:
         if retorno.status_codigo not in (137, 138):
             raise NfeErroResposta("Resposta rejeitada não pode atualizar documentos ou cursor")
@@ -387,6 +391,7 @@ class BancoManifestacoes:
                 or int(retorno.ult_nsu) > int(retorno.max_nsu)):
             raise NfeErroResposta("Cursor NSU invalido ou anterior ao ja salvo; lote nao gravado")
         inseridos = 0
+        cartas_inseridas = 0
         with self.conexao:
             # A resposta bruta pendente só é limpa após esta transação confirmar.
             for nsu, schema, xml, classificacao in retorno.documentos:
@@ -404,8 +409,8 @@ class BancoManifestacoes:
                     (cnpj, info.chave, info.emitente, int(info.cancelada)),
                 )
             for chave, evento in retorno.manifestacoes:
-                if evento.codigo == '110110':
-                    inseridos += save_correction(self.conexao, cnpj, chave, evento)
+                if evento.codigo == CODIGO_CCE:
+                    cartas_inseridas += save_correction(self.conexao, cnpj, chave, evento)
                     continue
                 cursor = self.conexao.execute(
                     """INSERT OR IGNORE INTO manifestacoes
@@ -414,8 +419,11 @@ class BancoManifestacoes:
                     (cnpj, chave, evento.codigo, evento.descricao, evento.data,
                      evento.protocolo, evento.nsu, evento.schema),
                 )
-                inseridos += cursor.rowcount
-                if cursor.rowcount and evento.codigo == "210240":
+                if not cursor.rowcount or not nfe_propria(chave, cnpj):
+                    continue
+                if evento.codigo in MANIFESTACOES_DESTINATARIO:
+                    inseridos += cursor.rowcount
+                if evento.codigo == "210240":
                     for destinatario in destinatarios_alerta:
                         self.conexao.execute(
                             "INSERT OR IGNORE INTO notificacoes_email(manifestacao_id, destinatario) "
@@ -444,20 +452,27 @@ class BancoManifestacoes:
             if resposta_id is not None:
                 self.finalizar_resposta(resposta_id, str(retorno.status_codigo),
                     f"ultNSU={retorno.ult_nsu}; maxNSU={retorno.max_nsu}; documentos={len(retorno.documentos)}")
+        if estatisticas is not None:
+            estatisticas["cartas_correcao"] = estatisticas.get("cartas_correcao", 0) + cartas_inseridas
         return inseridos
 
-    def notificacoes_pendentes(self, limite: int = 100, *, incluir_codigo: bool = False) -> list[tuple]:
+    def notificacoes_pendentes(
+        self, limite: int = 100, *, incluir_codigo: bool = False, cnpj: str | None = None
+    ) -> list[tuple]:
         return self.conexao.execute(
             ("SELECT n.id, n.destinatario, m.chave, m.data_evento, m.protocolo "
              + (", m.codigo " if incluir_codigo else "")) +
             "FROM notificacoes_email n JOIN manifestacoes m ON m.id = n.manifestacao_id "
-            "WHERE n.enviado_em IS NULL AND n.cancelado_em IS NULL ORDER BY n.id LIMIT ?",
-            (limite,),
+            f"WHERE n.enviado_em IS NULL AND n.cancelado_em IS NULL AND {nfe_propria_sql('m.chave', 'm.cnpj')} "
+            "AND m.cnpj = COALESCE(?, m.cnpj) ORDER BY n.id LIMIT ?",
+            (cnpj, limite),
         ).fetchall()
 
-    def contar_notificacoes_pendentes(self) -> int:
+    def contar_notificacoes_pendentes(self, *, cnpj: str | None = None) -> int:
         return self.conexao.execute(
-            "SELECT COUNT(*) FROM notificacoes_email WHERE enviado_em IS NULL AND cancelado_em IS NULL"
+            "SELECT COUNT(*) FROM notificacoes_email n JOIN manifestacoes m ON m.id = n.manifestacao_id "
+            f"WHERE n.enviado_em IS NULL AND n.cancelado_em IS NULL AND {nfe_propria_sql('m.chave', 'm.cnpj')} "
+            "AND m.cnpj = COALESCE(?, m.cnpj)", (cnpj,),
         ).fetchone()[0]
 
     def registrar_envio_email(self, id_notificacao: int, erro: str | None = None) -> None:
@@ -546,17 +561,18 @@ def consultar_chave_local(conexao, chave: str, cnpj: str | None = None) -> Resul
     )
     parametros = [chave]
     if cnpj:
-        sql += " AND cnpj = ?"
-        parametros.append(cnpj)
+        sql += f" AND cnpj = ? AND {nfe_propria_sql()}"
+        parametros.extend((cnpj, cnpj))
     sql += " ORDER BY data_evento, CAST(nsu AS INTEGER), id"
     linhas = conexao.execute(sql, parametros).fetchall()
     eventos = tuple(Manifestacao(*linha) for linha in linhas)
+    chaves = [chave] if cnpj is None or nfe_propria(chave, cnpj) else []
     return ResultadoConsulta(
         chave=chave,
         status_codigo=0,
         status_motivo="Historico local da Distribuicao DF-e",
         protocolo_nfe=None,
         manifestacoes=eventos,
-        ctes=linked_ctes(conexao, cnpj, [chave]).get(chave, ()) if cnpj else (),
-        cancelada=chave in cancelled_keys(conexao, cnpj, [chave]),
+        ctes=linked_ctes(conexao, cnpj, chaves).get(chave, ()) if cnpj else (),
+        cancelada=chave in cancelled_keys(conexao, cnpj, chaves),
     )

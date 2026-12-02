@@ -13,7 +13,7 @@ def recuperar_intervalos(banco, cnpj, uf, certificado, destinatarios=(), limite=
         return 0
     inseridos = 0
     estatisticas = estatisticas if estatisticas is not None else {}
-    estatisticas.update(documentos=0, manifestacoes=0, consultas=0)
+    estatisticas.update(documentos=0, manifestacoes=0, consultas=0, cartas_correcao=0)
     # Uma reserva sem resposta pode sobreviver à interrupção do processo.
     with banco.conexao:
         banco.conexao.execute("UPDATE consultas_nsu SET resultado='repetir' WHERE cnpj=? AND resultado='pendente' AND resposta_xml IS NULL AND tentado_em<datetime('now','-1 hour')", (cnpj,))
@@ -49,7 +49,8 @@ def recuperar_intervalos(banco, cnpj, uf, certificado, destinatarios=(), limite=
         atual, maximo = banco.obter_estado(cnpj)
         antes = inseridos
         inseridos += banco.salvar_retorno(cnpj, replace(retorno, ult_nsu=atual, max_nsu=maximo),
-                                         destinatarios, atualizar_estado=False, consulta_nsu_id=identificador)
+                                         destinatarios, atualizar_estado=False, consulta_nsu_id=identificador,
+                                         estatisticas=estatisticas)
         estatisticas['documentos'] += len(retorno.documentos)
         estatisticas['manifestacoes'] += inseridos - antes
         finalizar_prioridade(nsu, 'recebido')
@@ -57,7 +58,7 @@ def recuperar_intervalos(banco, cnpj, uf, certificado, destinatarios=(), limite=
     for identificador, nsu, xml in banco.conexao.execute(
         "SELECT id,nsu,resposta_xml FROM consultas_nsu WHERE cnpj=? AND resultado='pendente' AND resposta_xml IS NOT NULL ORDER BY id",
         (cnpj,)).fetchall():
-        processar(identificador, nsu, parse_retorno_distribuicao(xml))
+        processar(identificador, nsu, parse_retorno_distribuicao(xml, cnpj=cnpj))
 
     for _ in range(limite):
         exigir_janela()

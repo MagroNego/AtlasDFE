@@ -3,7 +3,7 @@ from nfe_consulta.modelos import CertificadoWindows, Manifestacao, RetornoDistri
 from nfe_consulta.sincronizacao import sincronizar
 
 
-CHAVE = "35260123456789000123550010000012341000012345"
+CHAVE = "35260112345678000199550010000012341000012345"
 CNPJ = "12345678000199"
 
 

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from nfe_consulta.escopo_fiscal import nfe_propria
 from nfe_consulta.banco import BancoManifestacoes
 from nfe_consulta.certificado_arquivo import carregar_certificado_arquivo
 from nfe_consulta.certificado_windows import (
@@ -226,6 +227,8 @@ def executar_consulta(
     cnpj = validar_cnpj(parametros.cnpj)
     c_uf = validar_uf(parametros.uf)
     chaves = ler_chaves(str(chaves_path))
+    if any(not nfe_propria(chave, cnpj) for chave in chaves):
+        raise ValueError("O TXT contém chave fora do escopo de NF-e de emissão própria.")
 
     banco = BancoManifestacoes(str(banco_path), senha=parametros.senha_banco)
     try:

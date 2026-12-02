@@ -13,7 +13,7 @@ from nfe_consulta.sincronizacao import sincronizar
 
 
 CNPJ = "12345678000199"
-CHAVE = "35260123456789000123550010000012341000012345"
+CHAVE = "35260112345678000199550010000012341000012345"
 CERT = CertificadoWindows("thumb", "empresa", "ac", "2030-01-01", CNPJ)
 
 

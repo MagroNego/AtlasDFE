@@ -44,6 +44,8 @@ class SyncHistoryItem:
     current_events: int | None = None
     recovered_documents: int | None = None
     recovered_events: int | None = None
+    current_corrections: int | None = None
+    recovered_corrections: int | None = None
     diagnostic: str = ""
     next_attempt: str = ""
     reference: str = ""
@@ -203,6 +205,8 @@ def read_sync_history(path: Path, limit: int = 10, *, now: datetime | None = Non
                 current_events=payload.get('manifestacoes_atuais') if type(payload.get('manifestacoes_atuais')) is int else None,
                 recovered_documents=payload.get('documentos_recuperados') if type(payload.get('documentos_recuperados')) is int else None,
                 recovered_events=payload.get('manifestacoes_recuperadas') if type(payload.get('manifestacoes_recuperadas')) is int else None,
+                current_corrections=payload.get('cartas_correcao_atuais') if type(payload.get('cartas_correcao_atuais')) is int else None,
+                recovered_corrections=payload.get('cartas_correcao_recuperadas') if type(payload.get('cartas_correcao_recuperadas')) is int else None,
             ))
     return _group_history(items, limit)
 

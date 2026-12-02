@@ -22,6 +22,8 @@ class ResumoSincronizacao:
     documentos_recuperados: int = 0
     manifestacoes_recuperadas: int = 0
     somente_recuperacao: bool = False
+    cartas_correcao_atuais: int = 0
+    cartas_correcao_recuperadas: int = 0
 
 
 def sincronizar(
@@ -40,6 +42,7 @@ def sincronizar(
     eventos_novos = 0
     ignorados = 0
     documentos_atuais = 0
+    atuais = {}
     recuperados = {}
 
     def rejeitar(exc, enviado, resposta_id=None):
@@ -52,7 +55,7 @@ def sincronizar(
     # Reaproveita a resposta recebida, mesmo após reinício/erro de gravação.
     # Um XML inválido permanece pendente e bloqueia avanços silenciosos.
     for resposta_id, enviado, xml in banco.respostas_pendentes(cnpj):
-        retorno = parse_retorno_distribuicao(xml)
+        retorno = parse_retorno_distribuicao(xml, cnpj=cnpj)
         if retorno.status_codigo == 656:
             exc = _erro_consumo_indevido(retorno, ult_nsu_enviado=enviado)
             rejeitar(exc, enviado, resposta_id)
@@ -66,7 +69,7 @@ def sincronizar(
                 or (retorno.status_codigo == 137 and retorno.ult_nsu != retorno.max_nsu)):
             raise NfeErroComunicacao("Resposta pendente com NSUs inconsistentes; cursor nao foi salvo")
         eventos_novos += banco.salvar_retorno(
-            cnpj, retorno, destinatarios_alerta, resposta_id=resposta_id)
+            cnpj, retorno, destinatarios_alerta, resposta_id=resposta_id, estatisticas=atuais)
         lotes += 1
         ignorados += retorno.documentos_ignorados
         documentos_atuais += len(retorno.documentos)
@@ -93,7 +96,9 @@ def sincronizar(
             manifestacoes_atuais=eventos_novos-recuperados.get('manifestacoes', 0),
             documentos_recuperados=recuperados.get('documentos', 0),
             manifestacoes_recuperadas=recuperados.get('manifestacoes', 0),
-            somente_recuperacao=True)
+            somente_recuperacao=True,
+            cartas_correcao_atuais=atuais.get("cartas_correcao", 0),
+            cartas_correcao_recuperadas=recuperados.get("cartas_correcao", 0))
     if (banco.nsu_para_consulta(cnpj) == ult_nsu
             and banco.sincronizacao_recente_e_completa(cnpj)):
         if recuperar_lacunas:
@@ -102,7 +107,9 @@ def sincronizar(
         return ResumoSincronizacao(lotes, eventos_novos, ignorados, ult_nsu, max_nsu, True,
                                   not lotes and not recuperados.get('consultas') and not recuperados.get('documentos'),
                                   documentos_atuais, eventos_novos-recuperados.get('manifestacoes',0),
-                                  recuperados.get('documentos',0), recuperados.get('manifestacoes',0))
+                                  recuperados.get('documentos',0), recuperados.get('manifestacoes',0),
+                                  cartas_correcao_atuais=atuais.get('cartas_correcao', 0),
+                                  cartas_correcao_recuperadas=recuperados.get('cartas_correcao', 0))
     completo = False
 
     while lotes < max_lotes:
@@ -133,7 +140,7 @@ def sincronizar(
         if int(retorno.ult_nsu) < int(anterior) or (retorno.status_codigo == 138 and retorno.ult_nsu == anterior):
             raise NfeErroComunicacao("A SEFAZ nao avancou o ultNSU; sincronizacao interrompida")
         lotes += 1
-        eventos_novos += banco.salvar_retorno(cnpj, retorno, destinatarios_alerta, resposta_id=resposta_id)
+        eventos_novos += banco.salvar_retorno(cnpj, retorno, destinatarios_alerta, resposta_id=resposta_id, estatisticas=atuais)
         ignorados += retorno.documentos_ignorados
         documentos_atuais += len(retorno.documentos)
         ult_nsu, max_nsu = retorno.ult_nsu, retorno.max_nsu
@@ -160,4 +167,6 @@ def sincronizar(
         manifestacoes_atuais=eventos_novos-recuperados.get('manifestacoes',0),
         documentos_recuperados=recuperados.get('documentos',0),
         manifestacoes_recuperadas=recuperados.get('manifestacoes',0),
+        cartas_correcao_atuais=atuais.get('cartas_correcao', 0),
+        cartas_correcao_recuperadas=recuperados.get('cartas_correcao', 0),
     )

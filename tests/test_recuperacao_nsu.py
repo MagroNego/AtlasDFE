@@ -13,7 +13,7 @@ from nfe_consulta.web.status_view import read_web_status
 from nfe_consulta.web.scheduler import proxima_recuperacao_nsu
 
 CNPJ = "16840128000101"
-CHAVE = "35260123456789000123550010000012341000012345"
+CHAVE = "35260116840128000101550010000012341000012345"
 CERT = CertificadoWindows("abc", "empresa", "ac", "2030-01-01", CNPJ)
 
 

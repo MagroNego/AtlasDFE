@@ -5,6 +5,7 @@ import smtplib
 import pytest
 
 from nfe_consulta.banco import BancoManifestacoes
+from nfe_consulta.config import CNPJ_PADRAO
 from nfe_consulta.modelos import Manifestacao, RetornoDistribuicao
 from nfe_consulta.web import email_alerts
 from nfe_consulta.web import sync_runtime
@@ -12,16 +13,16 @@ from nfe_consulta.web import sync_runtime
 
 def retorno(codigo="210240"):
     evento = Manifestacao(codigo, "Operação não Realizada", "2026-09-28T12:00:00", "123", "1")
-    return RetornoDistribuicao(138, "ok", "1", "1", (("3" * 44, evento),))
+    return RetornoDistribuicao(138, "ok", "1", "1", ((f"332611{CNPJ_PADRAO}550010000000011000000000", evento),))
 
 
 def test_apenas_evento_novo_gera_um_aviso_por_destinatario(tmp_path):
     banco = BancoManifestacoes(str(tmp_path / "eventos.db"))
     try:
-        assert banco.salvar_retorno("123", retorno(), ("a@empresa.com.br", "b@empresa.com.br")) == 1
-        assert banco.salvar_retorno("123", retorno(), ("a@empresa.com.br",)) == 0
+        assert banco.salvar_retorno(CNPJ_PADRAO, retorno(), ("a@empresa.com.br", "b@empresa.com.br")) == 1
+        assert banco.salvar_retorno(CNPJ_PADRAO, retorno(), ("a@empresa.com.br",)) == 0
         assert len(banco.notificacoes_pendentes()) == 2
-        assert banco.obter_estado("123") == ("1", "1")
+        assert banco.obter_estado(CNPJ_PADRAO) == ("1", "1")
     finally:
         banco.fechar()
 
@@ -30,7 +31,7 @@ def test_apenas_evento_novo_gera_um_aviso_por_destinatario(tmp_path):
 def test_sem_destinatarios_ou_outro_evento_nao_gera_aviso(tmp_path, codigo):
     banco = BancoManifestacoes(str(tmp_path / "eventos.db"))
     try:
-        banco.salvar_retorno("123", retorno(codigo), ("a@empresa.com.br",))
+        banco.salvar_retorno(CNPJ_PADRAO, retorno(codigo), ("a@empresa.com.br",))
         assert banco.notificacoes_pendentes() == []
     finally:
         banco.fechar()
@@ -51,7 +52,7 @@ def test_destinatarios_validacao_e_persistencia(tmp_path):
 def test_falha_smtp_mantem_fila_e_retentativa_entrega(monkeypatch, tmp_path):
     caminho = tmp_path / "eventos.db"
     banco = BancoManifestacoes(str(caminho))
-    banco.salvar_retorno("123", retorno(), ("a@empresa.com.br",))
+    banco.salvar_retorno(CNPJ_PADRAO, retorno(), ("a@empresa.com.br",))
     banco.fechar()
     destinatarios = tmp_path / "email-recipients.json"
     email_alerts.salvar_destinatarios(destinatarios, "a@empresa.com.br")
@@ -108,7 +109,7 @@ def test_sincronizacao_parcial_tenta_entregar_fila_no_finally(monkeypatch, tmp_p
 def test_remover_destinatario_cancela_fila_sem_enviar(monkeypatch, tmp_path):
     caminho = tmp_path / "eventos.db"
     banco = BancoManifestacoes(str(caminho))
-    banco.salvar_retorno("123", retorno(), ("antigo@empresa.com.br", "ativo@empresa.com.br"))
+    banco.salvar_retorno(CNPJ_PADRAO, retorno(), ("antigo@empresa.com.br", "ativo@empresa.com.br"))
     banco.fechar()
     arquivo = tmp_path / "recipients.json"
     email_alerts.salvar_destinatarios(arquivo, "ativo@empresa.com.br")
@@ -131,7 +132,7 @@ def test_remover_destinatario_cancela_fila_sem_enviar(monkeypatch, tmp_path):
 def test_destinatario_rejeitado_nao_bloqueia_os_demais(monkeypatch, tmp_path):
     caminho = tmp_path / "eventos.db"
     banco = BancoManifestacoes(str(caminho))
-    banco.salvar_retorno("123", retorno(), ("ruim@empresa.com.br", "bom@empresa.com.br"))
+    banco.salvar_retorno(CNPJ_PADRAO, retorno(), ("ruim@empresa.com.br", "bom@empresa.com.br"))
     banco.fechar()
     arquivo = tmp_path / "recipients.json"
     email_alerts.salvar_destinatarios(arquivo, "ruim@empresa.com.br\nbom@empresa.com.br")
@@ -213,8 +214,8 @@ def test_alerta_operacao_com_evento_correto_e_sem_duplicar(tmp_path, monkeypatch
     recipients = tmp_path / 'secrets' / 'recipients.json'
     email_alerts.salvar_destinatarios(recipients, 'teste@empresa.com.br')
     banco = BancoManifestacoes(str(caminho))
-    banco.salvar_retorno('123', retorno(codigo), ('teste@empresa.com.br',))
-    banco.salvar_retorno('123', retorno(codigo), ('teste@empresa.com.br',))
+    banco.salvar_retorno(CNPJ_PADRAO, retorno(codigo), ('teste@empresa.com.br',))
+    banco.salvar_retorno(CNPJ_PADRAO, retorno(codigo), ('teste@empresa.com.br',))
     assert len(banco.notificacoes_pendentes()) == 1
     banco.fechar()
     settings = SimpleNamespace(smtp_host='smtp.test', smtp_from='origem@gmail.com', smtp_user='',
@@ -272,7 +273,7 @@ def test_ciencia_na_fila_antiga_e_cancelada_sem_enviar_nem_apagar_evento(tmp_pat
     arquivo = tmp_path/'recipients.json'
     email_alerts.salvar_destinatarios(arquivo,'teste@empresa.com.br')
     banco = BancoManifestacoes(str(caminho))
-    banco.salvar_retorno('123',retorno('210210'),('teste@empresa.com.br',))
+    banco.salvar_retorno(CNPJ_PADRAO,retorno('210210'),('teste@empresa.com.br',))
     assert banco.contar_notificacoes_pendentes() == 0
     with banco.conexao:
         banco.conexao.execute("INSERT INTO notificacoes_email(manifestacao_id,destinatario) SELECT id,? FROM manifestacoes",('teste@empresa.com.br',))
