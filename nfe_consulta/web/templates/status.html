@@ -117,10 +117,12 @@
                   <div><dt>Lotes</dt><dd>{{ attempt.lots if attempt.lots is not none else '—' }}</dd></div>
                   <div><dt>Documentos distNSU</dt><dd>{{ attempt.current_documents if attempt.current_documents is not none else '—' }}</dd></div>
                   <div><dt>Manifestações distNSU</dt><dd>{{ attempt.current_events if attempt.current_events is not none else '—' }}</dd></div>
+                  {% if attempt.current_corrections is not none %}<div><dt>CC-e via distNSU</dt><dd>{{ attempt.current_corrections }}</dd></div>{% endif %}
                   <div><dt>Manifestações adicionadas</dt><dd>{{ attempt.new_events if attempt.new_events is not none else '—' }}</dd></div>
-                  {% if attempt.recovered_documents or attempt.recovered_events %}
+                  {% if attempt.recovered_documents or attempt.recovered_events or attempt.recovered_corrections %}
                   <div><dt>Documentos via consNSU</dt><dd>{{ attempt.recovered_documents if attempt.recovered_documents is not none else '—' }}</dd></div>
                   <div><dt>Manifestações via consNSU</dt><dd>{{ attempt.recovered_events if attempt.recovered_events is not none else '—' }}</dd></div>
+                  {% if attempt.recovered_corrections is not none %}<div><dt>CC-e via consNSU</dt><dd>{{ attempt.recovered_corrections }}</dd></div>{% endif %}
                   {% endif %}
                 </dl>
                 {% endif %}
@@ -134,9 +136,11 @@
           <dl class="sync-record-metrics">
             <div><dt>Lotes consultados</dt><dd>{{ item.lots if item.lots is not none else 'Não informado' }}</dd></div>
             <div><dt>Manifestações via distNSU</dt><dd>{{ item.current_events if item.current_events is not none else 'Não informado' }}</dd></div>
-            {% if item.recovered_documents or item.recovered_events %}
+            {% if item.current_corrections is not none %}<div><dt>CC-e via distNSU</dt><dd>{{ item.current_corrections }}</dd></div>{% endif %}
+            {% if item.recovered_documents or item.recovered_events or item.recovered_corrections %}
             <div><dt>Documentos via consNSU</dt><dd>{{ item.recovered_documents if item.recovered_documents is not none else 'Não informado' }}</dd></div>
             <div><dt>Manifestações via consNSU</dt><dd>{{ item.recovered_events if item.recovered_events is not none else 'Não informado' }}</dd></div>
+            {% if item.recovered_corrections is not none %}<div><dt>CC-e via consNSU</dt><dd>{{ item.recovered_corrections }}</dd></div>{% endif %}
             {% endif %}
             {% if item.next_attempt %}<div><dt>Próxima tentativa permitida</dt><dd>{{ item.next_attempt }}</dd></div>{% endif %}
           </dl>
@@ -149,7 +153,7 @@
     </li>
     {% endfor %}
   </ol>
-  <p class="sync-history-footnote">As contagens da linha correspondem à última execução efetiva. Contagens ausentes aparecem como —. Manifestações adicionadas são novas no banco, mesmo que o evento seja antigo.</p>
+  <p class="sync-history-footnote">As contagens da linha correspondem à última execução efetiva. Contagens ausentes aparecem como —. Manifestações e CC-e novas no banco consideram apenas NF-e de emissão própria, mesmo que o evento seja antigo. Execuções antigas conservam as contagens originais.</p>
   {% else %}<p class="muted">Nenhuma sincronização registrada no histórico.</p>{% endif %}
 </section>
   </div>

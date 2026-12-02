@@ -15,7 +15,7 @@ from nfe_consulta.validacao import numero_e_serie
 
 
 HEADERS = [
-    "Chave NF-e", "Número", "Série", "Manifestação", "Data do evento",
+    "Chave NF-e", "Número", "Série", "Última manifestação ou CC-e", "Data do evento",
     "Protocolo", "Código", "Eventos", "Histórico", "Erro", "Situação", "CT-e vinculado",
 ]
 DESCRICOES = {
@@ -50,7 +50,8 @@ def gravar_xlsx(caminho: str, resultados: list, cobertura: str, *, numeros_solic
         ws.cell(1, coluna, titulo)
     for indice, resultado in enumerate(cancellable_rows(resultados), 2):
         numero, serie = numero_e_serie(resultado.chave)
-        evento = resultado.manifestacoes[-1] if resultado.manifestacoes else None
+        evento = next((e for e in reversed(resultado.manifestacoes) if e.codigo != "110110"),
+                      resultado.manifestacoes[-1] if resultado.manifestacoes else None)
         valores = [
             resultado.chave, int(numero) if numero else None, serie,
             DESCRICOES.get(evento.codigo, evento.descricao) if evento else "Sem evento localizado",

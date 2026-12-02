@@ -11,7 +11,7 @@ from nfe_consulta.modelos import (
     NfeErroResposta,
     RetornoDistribuicao,
 )
-from nfe_consulta.carta_correcao import read_corrections
+from nfe_consulta.carta_correcao import CODIGO as CODIGO_CCE, read_corrections
 from nfe_consulta.parser import DESCRICOES
 from nfe_consulta.cte import parse_event
 from nfe_consulta.cancelamento import read_cancellation
@@ -48,7 +48,7 @@ def _encontrar_retorno(root: StdET.Element) -> StdET.Element:
 
 
 def parse_documento_distribuido(
-    xml_bytes: bytes, nsu: str = "", schema: str = ""
+    xml_bytes: bytes, nsu: str = "", schema: str = "", *, cnpj: str | None = None
 ) -> tuple[str, Manifestacao] | None:
     if len(xml_bytes) > MAX_XML_BYTES:
         raise NfeErroResposta(f"XML distribuido excede limite de tamanho no NSU {nsu}")
@@ -60,9 +60,12 @@ def parse_documento_distribuido(
     if _nome_local(root.tag) not in ("resEvento", "procEventoNFe"):
         return None
     codigo = _primeiro_texto(root, "tpEvento")
-    if codigo == '110110':
+    if codigo == CODIGO_CCE:
+        chave = _primeiro_texto(root, "chNFe")
+        if cnpj is not None and len(chave) == 44 and chave.isascii() and chave.isdigit() and chave[6:20] != cnpj:
+            return None
         try:
-            return read_corrections(root, nsu=nsu, schema=schema, allow_summary=True)[0]
+            return read_corrections(root, cnpj, nsu=nsu, schema=schema, allow_summary=True)[0]
         except (ValueError, IndexError) as exc:
             raise NfeErroResposta(f'CC-e inválida no NSU {nsu}') from exc
     if codigo not in DESCRICOES:
@@ -117,7 +120,7 @@ def _informacao_nota(xml_bytes: bytes) -> InformacaoNota | None:
     return InformacaoNota(chave, emitente, cancelada)
 
 
-def parse_retorno_distribuicao(xml_str: str) -> RetornoDistribuicao:
+def parse_retorno_distribuicao(xml_str: str, *, cnpj: str | None = None) -> RetornoDistribuicao:
     if len(xml_str.encode("utf-8")) > MAX_SOAP_BYTES:
         raise NfeErroResposta("Resposta da SEFAZ excede limite de tamanho")
     try:
@@ -162,7 +165,7 @@ def parse_retorno_distribuicao(xml_str: str) -> RetornoDistribuicao:
         except (ValueError, OSError) as exc:
             raise NfeErroResposta(f"docZip invalido no NSU {nsu}: {exc}") from exc
 
-        evento = parse_documento_distribuido(xml_documento, nsu, schema)
+        evento = parse_documento_distribuido(xml_documento, nsu, schema, cnpj=cnpj)
         cte = parse_event(ET.fromstring(xml_documento), nsu, schema)
         if cte is not None:
             eventos_cte.append(cte)
@@ -176,6 +179,7 @@ def parse_retorno_distribuicao(xml_str: str) -> RetornoDistribuicao:
             manifestacoes.append(evento)
 
         documentos.append((nsu.zfill(15), schema, xml_documento,
+                           "carta_correcao" if evento and evento[1].codigo == CODIGO_CCE else
                            "manifestacao" if evento else "cte" if cte else "nota" if info else "ignorado"))
 
     ult_nsu = _primeiro_texto(root, "ultNSU")

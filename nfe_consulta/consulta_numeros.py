@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 
 from nfe_consulta.banco import consultar_chave_local
+from nfe_consulta.escopo_fiscal import nfe_propria_sql
 from nfe_consulta.export_control import cancellable_rows
 from nfe_consulta.seguranca_banco import abrir_banco
 from nfe_consulta.servico import ResultadoExecucao
@@ -42,11 +43,9 @@ def executar_consulta_numeros(arquivo: Path, banco: Path, saida: Path, cnpj: str
             raise ValueError('Banco de manifestações inválido.')
         sources = [table for table in ('manifestacoes','informacoes_nfe','xml_documentos') if table in tables]
         # Uma leitura das chaves locais evita uma consulta completa por número.
-        sql = ' UNION '.join(f'SELECT chave FROM {table} WHERE cnpj=?' for table in sources)
+        sql = ' UNION '.join(f'SELECT DISTINCT chave FROM {table} WHERE cnpj=? AND {nfe_propria_sql()}' for table in sources)
         found = 0
-        for (key,) in cancellable_rows(connection.execute(sql, [cnpj]*len(sources))):
-            if not re.fullmatch(r'[0-9]{44}', key):
-                continue
+        for (key,) in cancellable_rows(connection.execute(sql, [cnpj, cnpj] * len(sources))):
             number = int(key[25:34])
             if number in numbers:
                 found += 1

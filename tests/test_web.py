@@ -17,7 +17,7 @@ from nfe_consulta.web.auth import PUBLIC_USER, WebUser, csrf_token
 from nfe_consulta.web.settings import WebSettings
 
 
-CHAVE = "33260812345678000199550010000917791147439711"
+CHAVE = "33260816840128000101550010000917791147439711"
 
 
 def settings_web(tmp_path, *, admin=False, auth_mode="dev", admin_users=frozenset()):

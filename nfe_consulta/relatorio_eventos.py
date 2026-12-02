@@ -20,7 +20,7 @@ HEADERS = [
     "Série",
     "Chave NF-e",
     "Código",
-    "Manifestação",
+    "Evento",
     "Data do evento",
     "Protocolo",
     "NSU",

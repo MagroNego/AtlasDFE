@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 2.7.6 (candidata)
+
+- Consulta, Emissão, Excel e alterações manuais de situação passam a exigir o CNPJ emitente completo da NF-e. A busca TXT por número deduplica notas em bancos antigos.
+- CC-e conserva data, protocolo e NSU quando aparece como único evento do filtro. O histórico de sincronização separa CC-e de manifestações do destinatário.
+- O SMTP restringe avisos de Operação não Realizada à emissão própria, inclusive na fila existente.
+
 ## 2.7.5 — 04/11/2026
 
 - Paginação seleciona os IDs da página antes de buscar emitente e detalhes de CC-e, preservando filtros, ordenação e totais.

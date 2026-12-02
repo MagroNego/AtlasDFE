@@ -6,6 +6,10 @@ from nfe_consulta.web import consulta_local as query
 from nfe_consulta.config import CNPJ_PADRAO
 
 
+def chave(numero):
+    return f"332611{CNPJ_PADRAO}55001{numero:09d}1000000000"
+
+
 @pytest.mark.parametrize('grouped', [False, True])
 def test_metadata_is_loaded_only_for_requested_page(tmp_path, monkeypatch, grouped):
     path = tmp_path / 'notas.db'
@@ -15,10 +19,10 @@ def test_metadata_is_loaded_only_for_requested_page(tmp_path, monkeypatch, group
         conn.executemany('''INSERT INTO manifestacoes
             (cnpj,chave,codigo,descricao,data_evento,protocolo,nsu,schema_xml)
             VALUES (?,?,'210210','Evento','2026-11-01T10:00:00-03:00',?,?,'teste')''',
-            [(CNPJ_PADRAO, str(i).zfill(44), str(i), str(i).zfill(15)) for i in range(500)])
+            [(CNPJ_PADRAO, chave(i), str(i), str(i).zfill(15)) for i in range(500)])
     with sqlite3.connect(path) as conn:
         conn.execute('CREATE TABLE xml_documentos (cnpj TEXT, chave TEXT)')
-        conn.execute('INSERT INTO xml_documentos VALUES (?, ?)', (CNPJ_PADRAO, str(489).zfill(44)))
+        conn.execute('INSERT INTO xml_documentos VALUES (?, ?)', (CNPJ_PADRAO, chave(489)))
     opens = []
     calls = []
     original = query.abrir_banco
@@ -38,4 +42,4 @@ def test_metadata_is_loaded_only_for_requested_page(tmp_path, monkeypatch, group
     assert [int(event.nsu) for event in result.eventos] == list(range(489, 479, -1))
     assert len(calls) == 10
     assert len(opens) == 1
-    assert result.xml_keys == {str(489).zfill(44)}
+    assert result.xml_keys == {chave(489)}

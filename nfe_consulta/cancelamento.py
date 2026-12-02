@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
+from nfe_consulta.escopo_fiscal import nfe_propria, nfe_propria_sql
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS informacoes_nfe (
     cnpj TEXT NOT NULL, chave TEXT NOT NULL, emitente TEXT NOT NULL DEFAULT '',
@@ -96,7 +98,7 @@ def read_cancellation(root, cnpj):
         date = text(response, 'dhRecbto')
     else:
         return None
-    if not re.fullmatch(r'\d{44}', key) or key[20:22] != '55' or key[6:20] != cnpj:
+    if not nfe_propria(key, cnpj):
         raise ValueError('Cancelamento de outra empresa ou modelo.')
     protocol = text(response, 'nProt')
     if text(response, 'tpAmb') != '1':
@@ -176,8 +178,7 @@ def change_manual_status(database_path, cnpj, identifiers, *, user, reason, acti
             for table in tables:
                 clause = 'chave=?' if len(token) == 44 else 'CAST(SUBSTR(chave,26,9) AS INTEGER)=?'
                 value = token if len(token) == 44 else int(token)
-                matches.update(row[0] for row in conn.execute(f'SELECT DISTINCT chave FROM {table} WHERE cnpj=? AND {clause}', (cnpj, value)))
-            matches = {key for key in matches if re.fullmatch(r'[0-9]{44}', key) and key[20:22] == '55'}
+                matches.update(row[0] for row in conn.execute(f'SELECT DISTINCT chave FROM {table} WHERE cnpj=? AND {nfe_propria_sql()} AND {clause}', (cnpj, cnpj, value)))
             if not matches:
                 raise ValueError(f'Nota {token} não encontrada no banco desta empresa.')
             if len(matches) > 1:
@@ -211,8 +212,8 @@ def lookup_cancelled(conn, cnpj, *, key=None, number=None, series=None):
             sources.append(f"SELECT cnpj,chave FROM {table}" + (' WHERE cancelada=1' if table == 'informacoes_nfe' else ''))
     if not sources:
         return ()
-    clauses = ['cnpj=?']
-    params = [cnpj]
+    clauses = ['cnpj=?', nfe_propria_sql()]
+    params = [cnpj, cnpj]
     if key:
         clauses.append('chave=?')
         params.append(key)

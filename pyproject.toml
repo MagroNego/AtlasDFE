@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nfe-consulta"
-version = "2.7.5"
+version = "2.7.6"
 description = "AtlasDFE: aplicacao corporativa para consulta e sincronizacao de manifestacoes de NF-e"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -37,4 +37,4 @@ nfe_consulta = ["_vendor/*.zip"]
 testpaths = ["tests"]
 pythonpath = ["."]
 
-# 2.7.5
+# 2.7.6

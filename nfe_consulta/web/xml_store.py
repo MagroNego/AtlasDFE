@@ -24,6 +24,7 @@ from nfe_consulta.cte import linked_ctes, export_label
 from nfe_consulta.cancelamento import SCHEMA as CANCELLATION_SCHEMA, read_cancellation, save_cancellation, cancelled_keys, status_label, cancellation_condition
 from nfe_consulta.xml_reader import parse_nfe_xml, emission_metadata, decimal_value, FIELDS_ITENS, FIELDS_RETIDO
 
+from nfe_consulta.escopo_fiscal import nfe_propria, nfe_propria_sql
 from nfe_consulta.carta_correcao import SCHEMA as CORRECTION_SCHEMA, read_corrections, save_correction
 
 MAX_XML = 8 * 1024 * 1024
@@ -100,7 +101,7 @@ def read_document(data: bytes, cnpj: str, *, root=None, include_items=True):
     if not re.fullmatch(r"\d{44}", chave) or chave[20:22] != "55":
         raise ValueError("Chave NF-e modelo 55 inválida.")
     ide, emit, dest = (_child(inf, tag) for tag in ("ide", "emit", "dest"))
-    if _text(emit, "CNPJ") != cnpj or chave[6:20] != cnpj:
+    if _text(emit, "CNPJ") != cnpj or not nfe_propria(chave, cnpj):
         raise ValueError("O XML não foi emitido pelo CNPJ configurado no app.")
     numero, serie = _text(ide, "nNF"), _text(ide, "serie")
     if not numero.isdigit() or not serie.isdigit() or int(numero) != int(chave[25:34]) or int(serie) != int(chave[22:25]):
@@ -276,7 +277,7 @@ def existing_keys(database_path, cnpj, keys, *, password=None):
         if not _has_table(conn, "xml_documentos"):
             return set()
         marks = ",".join("?" for _ in keys)
-        return {row[0] for row in conn.execute(f"SELECT chave FROM xml_documentos WHERE cnpj=? AND chave IN ({marks})", (cnpj, *keys))}
+        return {row[0] for row in conn.execute(f"SELECT chave FROM xml_documentos WHERE cnpj=? AND {nfe_propria_sql()} AND chave IN ({marks})", (cnpj, cnpj, *keys))}
     finally:
         conn.close()
 
@@ -308,8 +309,8 @@ def query_report_na_conexao(conn, cnpj, *, kind="notas", query="", inicio=None, 
     columns = empty['columns']
     if not _has_table(conn, "xml_documentos"):
         return empty
-    params = [cnpj]
-    clauses = ["d.cnpj=?"]
+    params = [cnpj, cnpj]
+    clauses = ["d.cnpj=?", nfe_propria_sql("d.chave")]
     if note_key:
         clauses.append('d.chave=?')
         params.append(note_key)
@@ -360,7 +361,7 @@ def query_report_na_conexao(conn, cnpj, *, kind="notas", query="", inicio=None, 
     for row in cancellable_rows(rows):
         row['Situação'] = status_label(row.get('Chave Acesso', '') in cancelled)
         row["CT-e vinculado"] = export_label(ctes.get(row.get("Chave Acesso", ""), ()))
-    return dict(rows=rows, ctes=ctes if not export else {}, columns=columns, total=total, page=page, pages=pages, notas=conn.execute("SELECT COUNT(*) FROM xml_documentos WHERE cnpj=?", (cnpj,)).fetchone()[0])
+    return dict(rows=rows, ctes=ctes if not export else {}, columns=columns, total=total, page=page, pages=pages, notas=conn.execute(f"SELECT COUNT(*) FROM xml_documentos WHERE cnpj=? AND {nfe_propria_sql()}", (cnpj, cnpj)).fetchone()[0])
 
 
 def import_history(database_path, *, password=None, batch_id=None):

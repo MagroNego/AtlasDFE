@@ -114,7 +114,7 @@ def consultar_nsu(cnpj, c_uf_autor, nsu, certificado):
     sink = _response_sink.get()
     if sink is not None:
         sink(resposta)
-    retorno = parse_retorno_distribuicao(resposta)
+    retorno = parse_retorno_distribuicao(resposta, cnpj=cnpj)
     _registrar_consulta("consNSU", nsu, retorno)
     return retorno
 
@@ -246,7 +246,7 @@ def consultar_distribuicao(
     sink = _response_sink.get()
     if sink is not None:
         sink(resposta)
-    retorno = parse_retorno_distribuicao(resposta)
+    retorno = parse_retorno_distribuicao(resposta, cnpj=cnpj)
     _registrar_consulta("distNSU", ult_nsu, retorno)
     if retorno.status_codigo == 656:
         raise _erro_consumo_indevido(retorno, ult_nsu_enviado=ult_nsu)
@@ -265,7 +265,7 @@ def consultar_por_chave(
 ) -> RetornoDistribuicao:
     consulta = montar_cons_chave(cnpj, c_uf_autor, chave)
     resposta = _enviar_soap_windows(montar_soap(consulta), certificado)
-    retorno = parse_retorno_distribuicao(resposta)
+    retorno = parse_retorno_distribuicao(resposta, cnpj=cnpj)
     if retorno.status_codigo == 656:
         raise _erro_consumo_indevido(retorno)
     if retorno.status_codigo not in (137, 138):

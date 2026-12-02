@@ -154,7 +154,7 @@
           <th>NF</th>
           <th>Série</th>
           <th>Situação</th>
-          <th>Manifestação</th>
+          <th>Evento</th>
           <th>Data do evento</th>
           <th>Protocolo</th>
           <th>Chave NF-e</th>
@@ -175,7 +175,7 @@
           <td class="event-date">{{ evento.data_label }}</td>
           <td class="mono">{{ evento.protocolo or "—" }}</td>
           <td class="mono access-key">{{ evento.chave }}</td>
-          <td class="mono">{{ evento.nsu }}</td>
+          <td class="mono">{{ evento.nsu or "—" }}</td>
           <td>{{ cte_links(evento.ctes) }}</td>
           <td>
             <div class="xml-row-actions">
