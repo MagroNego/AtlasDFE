@@ -23,18 +23,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Montar e validar o pacote
+      - name: Montar pacote validado pelo CI
         run: |
           set -euo pipefail
-          git archive --format=zip --prefix=AtlasDFE/ HEAD -- \
-            README.md docs/migracao-oculus.md RELEASE_NOTES.md .dockerignore .gitignore \
-            docker-compose.yml Atlas.slnx Directory.Build.props global.json backend frontend infra secrets/.gitkeep \
-            > "AtlasDFE-${GITHUB_REF_NAME}.zip"
-          unzip -q "AtlasDFE-${GITHUB_REF_NAME}.zip" -d package
-          cd package/AtlasDFE
-          docker compose config -q
-          docker compose build api frontend
-          cd ../..
+          bash .github/scripts/package-release.sh "AtlasDFE-${GITHUB_REF_NAME}.zip"
           sha256sum "AtlasDFE-${GITHUB_REF_NAME}.zip" > "AtlasDFE-${GITHUB_REF_NAME}.zip.sha256"
       - name: Publicar release
         env:

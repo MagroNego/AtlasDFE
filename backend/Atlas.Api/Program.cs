@@ -1,20 +1,53 @@
-using System.Data;
 using Microsoft.AspNetCore.RateLimiting;
 using Atlas.Domain;
 using Atlas.Infrastructure;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
+if (args is ["--check-ready"])
+{
+    using var handler = new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false };
+    using var probe = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(4) };
+    try
+    {
+        using var response = await probe.GetAsync("http://127.0.0.1:8080/ready");
+        Environment.ExitCode = response.IsSuccessStatusCode ? 0 : 1;
+    }
+    catch (Exception error) when (error is HttpRequestException or OperationCanceledException)
+    {
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 var importacaoLegada = args is ["--importar-historico", _];
+var demoSefaz = args is ["--simular-sefaz"];
 var replaySefaz = args is ["--reprocessar-sefaz", _, _, _];
 var syncSefaz = args is ["--sincronizar-sefaz"] or ["--recuperar-nsu", _];
 var queueSefaz = args is ["--fila-nsu"] or ["--enfileirar-nsu", _, _] or ["--cancelar-nsu", _];
 var promoteAdmin = args is ["--promover-admin", _];
-var builder = WebApplication.CreateBuilder(importacaoLegada || replaySefaz || syncSefaz || queueSefaz || promoteAdmin ? [] : args);
+var builder = WebApplication.CreateBuilder(importacaoLegada || demoSefaz || replaySefaz || syncSefaz || queueSefaz || promoteAdmin ? [] : args);
 var configuration = builder.Configuration;
+string? trustedProxy = configuration["Atlas:TrustedProxy"];
+if (!string.IsNullOrWhiteSpace(trustedProxy))
+{
+    if (!System.Net.IPAddress.TryParse(trustedProxy, out var address))
+        throw new InvalidOperationException("Atlas__TrustedProxy deve conter o endereço IP do proxy HTTPS.");
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedProto;
+        options.ForwardLimit = 1;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        options.KnownProxies.Add(address);
+    });
+}
 var connectionString = configuration.GetConnectionString("Database");
 if (string.IsNullOrWhiteSpace(connectionString))
 {
@@ -30,15 +63,25 @@ if (string.IsNullOrWhiteSpace(connectionString))
 }
 
 builder.Services.AddDbContext<AtlasDbContext>(options => options.UseNpgsql(connectionString));
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness>(
+    "postgresql", tags: ["ready"], timeout: TimeSpan.FromSeconds(3));
 builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
 {
     options.Password.RequiredLength = 12;
     options.User.RequireUniqueEmail = true;
 })
-.AddEntityFrameworkStores<AtlasDbContext>();
-builder.Services.AddAuthorization();
+.AddEntityFrameworkStores<AtlasDbContext>()
+.AddDefaultTokenProviders();
+builder.Services.AddAuthorization(options => options.AddPolicy(Administration.Export, policy =>
+    policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.IsInRole(Administration.Role)
+        || (context.User.IsInRole(Administration.Fiscal) && !context.User.IsInRole(Administration.Consulta)))));
 builder.Services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.Zero);
-builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF-TOKEN");
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-CSRF-TOKEN";
+    if (!builder.Environment.IsDevelopment())
+        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+});
 builder.Services.ConfigureApplicationCookie(options =>
 {
     options.Cookie.Name = "Atlas.Session";
@@ -59,6 +102,22 @@ builder.Services.ConfigureApplicationCookie(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddConcurrencyLimiter("receptor-xml", limit => limit.PermitLimit = 8);
+    options.AddFixedWindowLimiter("sincronizar-web", limit =>
+    {
+        limit.PermitLimit = 3;
+        limit.Window = TimeSpan.FromMinutes(1);
+    });
+    options.AddFixedWindowLimiter("sincronizar-emissao", limit =>
+    {
+        limit.PermitLimit = 6;
+        limit.Window = TimeSpan.FromMinutes(1);
+    });
+    options.AddFixedWindowLimiter("teste-smtp", limit =>
+    {
+        limit.PermitLimit = 3;
+        limit.Window = TimeSpan.FromMinutes(1);
+    });
     options.AddFixedWindowLimiter("login", limit =>
     {
         limit.PermitLimit = 20;
@@ -70,20 +129,25 @@ if (configuration["DataProtection:Path"] is { Length: > 0 } keyPath)
     dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keyPath));
 
 var serviceMode = !args.Any(arg => arg is
-    "--migrate" or "--bootstrap-admin" or "--promover-admin" or "--importar-historico" or "--reprocessar-sefaz" or "--sincronizar-sefaz"
+    "--migrate" or "--bootstrap-admin" or "--promover-admin" or "--importar-historico" or "--reprocessar-sefaz" or "--simular-sefaz" or "--sincronizar-sefaz"
     or "--recuperar-nsu" or "--fila-nsu" or "--enfileirar-nsu" or "--cancelar-nsu");
-if (serviceMode && configuration.GetValue<bool>("Sefaz:ScheduleEnabled"))
+var company = configuration["Atlas:Cnpj"] ?? "";
+builder.Services.AddSingleton(provider => new OperationalSettings(connectionString, company, configuration,
+    provider.GetRequiredService<IDataProtectionProvider>()));
+builder.Services.AddSingleton(new DownloadQueue(connectionString, company));
+builder.Services.AddSingleton(new XmlReceiverStore(connectionString, company));
+builder.Services.AddSingleton(provider => new EmissionIntegration(connectionString, company, configuration,
+    provider.GetRequiredService<IDataProtectionProvider>()));
+if (serviceMode)
 {
-    var company = configuration["Atlas:Cnpj"] ?? throw new InvalidOperationException("Configure Atlas__Cnpj.");
+    builder.Services.AddHostedService<EmissionIntegrationWorker>();
+    builder.Services.AddHostedService(provider => new DownloadWorker(provider.GetRequiredService<DownloadQueue>(),
+        connectionString, company, provider.GetRequiredService<ILogger<DownloadWorker>>()));
     builder.Services.AddHostedService(provider => new SefazScheduler(
-        configuration, connectionString, company, provider.GetRequiredService<ILogger<SefazScheduler>>()));
-}
-
-if (serviceMode && SmtpAlerts.Enabled(configuration))
-{
-    var company = configuration["Atlas:Cnpj"] ?? throw new InvalidOperationException("Configure Atlas__Cnpj.");
+        provider.GetRequiredService<OperationalSettings>(), connectionString, company,
+        provider.GetRequiredService<ILogger<SefazScheduler>>()));
     builder.Services.AddHostedService(provider => new SmtpAlerts(
-        connectionString, company, configuration, provider.GetRequiredService<ILogger<SmtpAlerts>>()));
+        connectionString, company, provider.GetRequiredService<OperationalSettings>(), provider.GetRequiredService<ILogger<SmtpAlerts>>()));
 }
 
 var app = builder.Build();
@@ -111,6 +175,12 @@ if (promoteAdmin || args is ["--migrate"] or ["--bootstrap-admin"])
 var cnpj = configuration["Atlas:Cnpj"];
 if (cnpj is not { Length: 14 } || !cnpj.All(char.IsAsciiDigit))
     throw new InvalidOperationException("Configure Atlas__Cnpj com os 14 dígitos do CNPJ.");
+
+if (demoSefaz)
+{
+    Environment.ExitCode = await SefazDemo.RunAsync(connectionString, cnpj);
+    return;
+}
 
 if (importacaoLegada)
 {
@@ -166,7 +236,7 @@ if (queueSefaz)
 
 if (syncSefaz)
 {
-    Environment.ExitCode = await SefazCommand.RunAsync(args, configuration, connectionString, cnpj);
+    Environment.ExitCode = await SefazCommand.RunAsync(args, app.Services.GetRequiredService<OperationalSettings>(), connectionString, cnpj);
     return;
 }
 
@@ -203,32 +273,51 @@ if (replaySefaz)
     return;
 }
 
+bool behindProxy = !string.IsNullOrWhiteSpace(trustedProxy);
+if (behindProxy)
+    app.UseForwardedHeaders();
+
 app.UseExceptionHandler("/erro");
 app.UseStatusCodePages();
 app.Use(async (http, next) =>
 {
     if (http.Request.Path.StartsWithSegments("/api"))
+    {
         http.Response.Headers.CacheControl = "no-store";
+        if (behindProxy && !http.Request.IsHttps)
+        {
+            await Results.Json(new { erro = "Acesse a API pelo proxy HTTPS do Atlas." },
+                statusCode: StatusCodes.Status400BadRequest).ExecuteAsync(http);
+            return;
+        }
+    }
     await next();
 });
 
+app.UseHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
+app.UseHealthChecks("/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 
 app.Map("/erro", () => Results.Problem());
-app.MapGet("/health", () => Results.Ok()).AllowAnonymous();
-app.MapGet("/api/sessao", (HttpContext http, IAntiforgery csrf) =>
+app.MapGet("/api/sessao", async (HttpContext http, IAntiforgery csrf, IConfiguration settings, IAuthorizationService authorization) =>
     Results.Ok(new { autenticado = http.User.Identity?.IsAuthenticated == true, administrador = http.User.IsInRole(Administration.Role),
+        podeExportar = (await authorization.AuthorizeAsync(http.User, Administration.Export)).Succeeded,
+        cadastroHabilitado = ProfileEndpoints.SelfRegistration(settings),
         token = csrf.GetAndStoreTokens(http).RequestToken })).AllowAnonymous();
 app.MapPost("/api/login", async (
-    Credenciais input, HttpContext http, IAntiforgery csrf, SignInManager<IdentityUser> login) =>
+    Credenciais input, HttpContext http, IAntiforgery csrf, SignInManager<IdentityUser> login, UserManager<IdentityUser> users) =>
 {
     if (!await csrf.IsRequestValidAsync(http))
         return Results.BadRequest();
     if (string.IsNullOrWhiteSpace(input.Email) || string.IsNullOrEmpty(input.Senha))
         return Results.BadRequest();
-    var resultado = await login.PasswordSignInAsync(input.Email.Trim(), input.Senha, false, true);
+    var handle = input.Email.Trim();
+    if (handle.Length > 254) return Results.Unauthorized();
+    var account = handle.Contains('@') ? await users.FindByEmailAsync(handle) : await users.FindByNameAsync(handle);
+    if (account is null) return Results.Unauthorized();
+    var resultado = await login.PasswordSignInAsync(account, input.Senha, false, true);
     return resultado.Succeeded ? Results.NoContent() : Results.Unauthorized();
 }).AllowAnonymous().RequireRateLimiting("login");
 
@@ -240,32 +329,15 @@ app.MapPost("/api/logout", async (HttpContext http, IAntiforgery csrf, SignInMan
     return Results.NoContent();
 }).RequireAuthorization();
 
-app.MapGet("/api/consulta", async (
-    string? busca, int? pagina, AtlasDbContext banco, CancellationToken cancelamento) =>
-{
-    var nota = IdentificadorNota.Parse(busca);
-    if (nota is null || pagina is < 1 or > 10000)
-        return Results.BadRequest(new { erro = "Informe uma chave de NF-e ou um número de nota válido." });
-
-    await using var leitura = await banco.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancelamento);
-    var importacao = await banco.Importacoes.AsNoTracking()
-        .SingleOrDefaultAsync(i => i.Cnpj == cnpj, cancelamento);
-
-    const int tamanho = 25;
-    var consulta = banco.Notas.AsNoTracking().Where(n => n.Cnpj == cnpj);
-    consulta = nota.Chave is not null
-        ? consulta.Where(n => n.Chave == nota.Chave)
-        : consulta.Where(n => n.Numero == nota.Numero);
-    var linhas = await consulta.OrderBy(n => n.Chave)
-        .Skip(((pagina ?? 1) - 1) * tamanho).Take(tamanho + 1)
-        .Select(n => new { n.Chave, n.Numero, n.Serie, n.Detalhe, Manual = banco.Situacoes.Any(s => s.Cnpj == n.Cnpj && s.Chave == n.Chave && s.Cancelada) })
-        .ToListAsync(cancelamento);
-
-    return Results.Ok(new { importadoEm = importacao?.ImportadoEm, notas = linhas.Take(tamanho).Select(n => new { n.Chave, n.Numero, n.Serie,
-        Detalhe = FiscalEndpoints.MergeStatus(n.Detalhe, n.Manual) }), mais = linhas.Count > tamanho });
-}).RequireAuthorization();
-
+app.MapProfile(cnpj);
+app.MapDownloads();
+app.MapConsulta(connectionString, cnpj);
 app.MapFiscal(connectionString, cnpj);
+app.MapEmissionIntegrations();
+app.MapXmlReceiver(cnpj);
+app.MapSefazStatus(connectionString, cnpj);
+app.MapOperationalControls(connectionString, cnpj);
+app.MapDatabaseMigration(connectionString, cnpj);
 
 await app.RunAsync();
 
