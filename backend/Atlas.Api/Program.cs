@@ -2,18 +2,52 @@ using Microsoft.AspNetCore.RateLimiting;
 using Atlas.Domain;
 using Atlas.Infrastructure;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
+if (args is ["--check-ready"])
+{
+    using var handler = new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false };
+    using var probe = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(4) };
+    try
+    {
+        using var response = await probe.GetAsync("http://127.0.0.1:8080/ready");
+        Environment.ExitCode = response.IsSuccessStatusCode ? 0 : 1;
+    }
+    catch (Exception error) when (error is HttpRequestException or OperationCanceledException)
+    {
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 var importacaoLegada = args is ["--importar-historico", _];
+var demoSefaz = args is ["--simular-sefaz"];
 var replaySefaz = args is ["--reprocessar-sefaz", _, _, _];
 var syncSefaz = args is ["--sincronizar-sefaz"] or ["--recuperar-nsu", _];
 var queueSefaz = args is ["--fila-nsu"] or ["--enfileirar-nsu", _, _] or ["--cancelar-nsu", _];
 var promoteAdmin = args is ["--promover-admin", _];
-var builder = WebApplication.CreateBuilder(importacaoLegada || replaySefaz || syncSefaz || queueSefaz || promoteAdmin ? [] : args);
+var builder = WebApplication.CreateBuilder(importacaoLegada || demoSefaz || replaySefaz || syncSefaz || queueSefaz || promoteAdmin ? [] : args);
 var configuration = builder.Configuration;
+string? trustedProxy = configuration["Atlas:TrustedProxy"];
+if (!string.IsNullOrWhiteSpace(trustedProxy))
+{
+    if (!System.Net.IPAddress.TryParse(trustedProxy, out var address))
+        throw new InvalidOperationException("Atlas__TrustedProxy deve conter o endereço IP do proxy HTTPS.");
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedProto;
+        options.ForwardLimit = 1;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        options.KnownProxies.Add(address);
+    });
+}
 var connectionString = configuration.GetConnectionString("Database");
 if (string.IsNullOrWhiteSpace(connectionString))
 {
@@ -29,6 +63,8 @@ if (string.IsNullOrWhiteSpace(connectionString))
 }
 
 builder.Services.AddDbContext<AtlasDbContext>(options => options.UseNpgsql(connectionString));
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness>(
+    "postgresql", tags: ["ready"], timeout: TimeSpan.FromSeconds(3));
 builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
 {
     options.Password.RequiredLength = 12;
@@ -38,9 +74,14 @@ builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
 .AddDefaultTokenProviders();
 builder.Services.AddAuthorization(options => options.AddPolicy(Administration.Export, policy =>
     policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.IsInRole(Administration.Role)
-        || !context.User.IsInRole(Administration.Consulta))));
+        || (context.User.IsInRole(Administration.Fiscal) && !context.User.IsInRole(Administration.Consulta)))));
 builder.Services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.Zero);
-builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF-TOKEN");
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-CSRF-TOKEN";
+    if (!builder.Environment.IsDevelopment())
+        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+});
 builder.Services.ConfigureApplicationCookie(options =>
 {
     options.Cookie.Name = "Atlas.Session";
@@ -61,9 +102,15 @@ builder.Services.ConfigureApplicationCookie(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddConcurrencyLimiter("receptor-xml", limit => limit.PermitLimit = 8);
     options.AddFixedWindowLimiter("sincronizar-web", limit =>
     {
         limit.PermitLimit = 3;
+        limit.Window = TimeSpan.FromMinutes(1);
+    });
+    options.AddFixedWindowLimiter("sincronizar-emissao", limit =>
+    {
+        limit.PermitLimit = 6;
         limit.Window = TimeSpan.FromMinutes(1);
     });
     options.AddFixedWindowLimiter("teste-smtp", limit =>
@@ -82,14 +129,18 @@ if (configuration["DataProtection:Path"] is { Length: > 0 } keyPath)
     dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keyPath));
 
 var serviceMode = !args.Any(arg => arg is
-    "--migrate" or "--bootstrap-admin" or "--promover-admin" or "--importar-historico" or "--reprocessar-sefaz" or "--sincronizar-sefaz"
+    "--migrate" or "--bootstrap-admin" or "--promover-admin" or "--importar-historico" or "--reprocessar-sefaz" or "--simular-sefaz" or "--sincronizar-sefaz"
     or "--recuperar-nsu" or "--fila-nsu" or "--enfileirar-nsu" or "--cancelar-nsu");
 var company = configuration["Atlas:Cnpj"] ?? "";
 builder.Services.AddSingleton(provider => new OperationalSettings(connectionString, company, configuration,
     provider.GetRequiredService<IDataProtectionProvider>()));
 builder.Services.AddSingleton(new DownloadQueue(connectionString, company));
+builder.Services.AddSingleton(new XmlReceiverStore(connectionString, company));
+builder.Services.AddSingleton(provider => new EmissionIntegration(connectionString, company, configuration,
+    provider.GetRequiredService<IDataProtectionProvider>()));
 if (serviceMode)
 {
+    builder.Services.AddHostedService<EmissionIntegrationWorker>();
     builder.Services.AddHostedService(provider => new DownloadWorker(provider.GetRequiredService<DownloadQueue>(),
         connectionString, company, provider.GetRequiredService<ILogger<DownloadWorker>>()));
     builder.Services.AddHostedService(provider => new SefazScheduler(
@@ -124,6 +175,12 @@ if (promoteAdmin || args is ["--migrate"] or ["--bootstrap-admin"])
 var cnpj = configuration["Atlas:Cnpj"];
 if (cnpj is not { Length: 14 } || !cnpj.All(char.IsAsciiDigit))
     throw new InvalidOperationException("Configure Atlas__Cnpj com os 14 dígitos do CNPJ.");
+
+if (demoSefaz)
+{
+    Environment.ExitCode = await SefazDemo.RunAsync(connectionString, cnpj);
+    return;
+}
 
 if (importacaoLegada)
 {
@@ -216,25 +273,37 @@ if (replaySefaz)
     return;
 }
 
+bool behindProxy = !string.IsNullOrWhiteSpace(trustedProxy);
+if (behindProxy)
+    app.UseForwardedHeaders();
+
 app.UseExceptionHandler("/erro");
 app.UseStatusCodePages();
 app.Use(async (http, next) =>
 {
     if (http.Request.Path.StartsWithSegments("/api"))
+    {
         http.Response.Headers.CacheControl = "no-store";
+        if (behindProxy && !http.Request.IsHttps)
+        {
+            await Results.Json(new { erro = "Acesse a API pelo proxy HTTPS do Atlas." },
+                statusCode: StatusCodes.Status400BadRequest).ExecuteAsync(http);
+            return;
+        }
+    }
     await next();
 });
 
+app.UseHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
+app.UseHealthChecks("/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 
 app.Map("/erro", () => Results.Problem());
-app.MapGet("/health", () => Results.Ok()).AllowAnonymous();
-app.MapGet("/api/sessao", (HttpContext http, IAntiforgery csrf, IConfiguration settings) =>
+app.MapGet("/api/sessao", async (HttpContext http, IAntiforgery csrf, IConfiguration settings, IAuthorizationService authorization) =>
     Results.Ok(new { autenticado = http.User.Identity?.IsAuthenticated == true, administrador = http.User.IsInRole(Administration.Role),
-        podeExportar = http.User.Identity?.IsAuthenticated == true &&
-            (!http.User.IsInRole(Administration.Consulta) || http.User.IsInRole(Administration.Role)),
+        podeExportar = (await authorization.AuthorizeAsync(http.User, Administration.Export)).Succeeded,
         cadastroHabilitado = ProfileEndpoints.SelfRegistration(settings),
         token = csrf.GetAndStoreTokens(http).RequestToken })).AllowAnonymous();
 app.MapPost("/api/login", async (
@@ -264,6 +333,8 @@ app.MapProfile(cnpj);
 app.MapDownloads();
 app.MapConsulta(connectionString, cnpj);
 app.MapFiscal(connectionString, cnpj);
+app.MapEmissionIntegrations();
+app.MapXmlReceiver(cnpj);
 app.MapSefazStatus(connectionString, cnpj);
 app.MapOperationalControls(connectionString, cnpj);
 app.MapDatabaseMigration(connectionString, cnpj);

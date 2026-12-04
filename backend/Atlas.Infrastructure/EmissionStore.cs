@@ -37,7 +37,7 @@ public sealed class EmissionStore(string connection)
     }
 
     public async Task<XmlImportResult> ImportLoggedAsync(string cnpj,
-        IEnumerable<(string Name, Stream Stream)> files, string user, CancellationToken token)
+        IEnumerable<(string Name, Stream Stream)> files, string user, CancellationToken token, bool onlyNotes = false)
     {
         await using var db = new NpgsqlConnection(connection);
         await db.OpenAsync(token);
@@ -129,6 +129,8 @@ public sealed class EmissionStore(string connection)
                 var root = SefazDistribution.ReadXml(xml, MaxXml);
                 if (root.Name == Nfe + "procEventoNFe")
                 {
+                    if (onlyNotes)
+                        throw new InvalidDataException("A sincronização da Emissão aceita apenas XMLs de NF-e, sem eventos.");
                     var request = root.Element(Nfe + "evento")?.Element(Nfe + "infEvento");
                     var receipt = root.Element(Nfe + "retEvento")?.Element(Nfe + "infEvento");
                     string code = Value(request, "tpEvento");
@@ -162,9 +164,11 @@ public sealed class EmissionStore(string connection)
 
     private sealed class BatchLimit(string message) : Exception(message);
 
-    public static EmissionNote Parse(string cnpj, byte[] xml)
+    public static EmissionNote Parse(string cnpj, byte[] xml) =>
+        Parse(cnpj, xml, SefazDistribution.ReadXml(xml, MaxXml));
+
+    internal static EmissionNote Parse(string cnpj, byte[] xml, XElement root)
     {
-        var root = SefazDistribution.ReadXml(xml, MaxXml);
         var nfe = root.Name == Nfe + "nfeProc" ? root.Element(Nfe + "NFe") : root;
         var info = nfe?.Name == Nfe + "NFe" ? nfe.Element(Nfe + "infNFe") : null;
         string id = (string?)info?.Attribute("Id") ?? "";

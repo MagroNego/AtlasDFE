@@ -1,3 +1,4 @@
+using System.Text;
 using Atlas.Infrastructure;
 using Microsoft.Data.Sqlite;
 using Npgsql;
@@ -26,6 +27,9 @@ internal static class LegacyMigrationChecks
                     CREATE TABLE manifestacoes(id integer primary key, cnpj text, chave text, codigo text,
                         descricao text, data_evento text, protocolo text, nsu text, schema_xml text);
                     INSERT INTO manifestacoes VALUES (1,$cnpj,$key,'210200','Confirmação','2026-11-20','123','9','resEvento');
+                    CREATE TABLE xml_documentos(cnpj text,chave text,numero text,serie text,emissao text,
+                        emitente text,destinatario text,valor text,sha256 text);
+                    CREATE TABLE xml_relatorio(cnpj text,chave text,tipo text,dados text,linha integer);
                     """;
                 seed.Parameters.AddWithValue("$cnpj", cnpj);
                 seed.Parameters.AddWithValue("$key", key);
@@ -67,7 +71,43 @@ internal static class LegacyMigrationChecks
             {
                 await Command("DROP TRIGGER atlas_qa_legacy_mismatch ON consulta_notas; DROP FUNCTION atlas_qa_legacy_mismatch()");
             }
-            Console.WriteLine("Migração SQLite → PostgreSQL: publicação e reversão por divergência conferidas.");
+            const string receiverKey = "332611" + cnpj + "550010000974021000000000";
+            byte[] xml = Encoding.UTF8.GetBytes($"""
+                <nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe{receiverKey}">
+                  <ide><nNF>97402</nNF><serie>1</serie><dhEmi>2026-11-20T09:00:00-03:00</dhEmi><tpAmb>1</tpAmb></ide>
+                  <emit><CNPJ>{cnpj}</CNPJ></emit>
+                  <det nItem="1"><prod><qCom>1</qCom><vUnCom>10</vUnCom><vProd>10</vProd></prod></det>
+                  <total><ICMSTot><vNF>10</vNF></ICMSTot></total>
+                </infNFe></NFe><protNFe><infProt><tpAmb>1</tpAmb><chNFe>{receiverKey}</chNFe><cStat>100</cStat>
+                  <nProt>000000000000001</nProt></infProt></protNFe></nfeProc>
+                """);
+            var receiver = new XmlReceiverStore(connection, cnpj);
+            try
+            {
+                if ((await receiver.SaveAsync("emissao", xml, default)).Situacao != "recebido")
+                    throw new Exception("A nota de teste deveria chegar pelo receptor.");
+                try
+                {
+                    await LegacyHistoryImport.ImportAsync(connection, file, cnpj, null, default);
+                    throw new Exception("A migração deveria preservar a Emissão que já está em operação.");
+                }
+                catch (InvalidDataException error) when (error.Message.Contains("A Emissão já recebeu notas", StringComparison.Ordinal)) { }
+                const string countEmission = "SELECT count(*) FROM emissao_notas WHERE cnpj=$1";
+                if ((long?)await Query(countEmission, cnpj) != 1)
+                    throw new Exception("A nota recebida desapareceu após a tentativa de migrar o legado.");
+
+                // Simula uma base afetada pela migração antiga. O XML original permanece arquivado.
+                await Command("DELETE FROM emissao_notas WHERE cnpj=$1", cnpj);
+                if ((await receiver.SaveAsync("emissao", xml, default)).Situacao != "duplicado" ||
+                    (long?)await Query(countEmission, cnpj) != 1)
+                    throw new Exception("O reenvio idêntico deveria restaurar a nota na Emissão.");
+            }
+            finally
+            {
+                await Command("DELETE FROM atlas_receptor_notas WHERE cnpj=$1 AND fluxo='emissao'", cnpj);
+                await Command("DELETE FROM emissao_notas WHERE cnpj=$1", cnpj);
+            }
+            Console.WriteLine("Migração SQLite → PostgreSQL: publicação, reversão e proteção da Emissão conferidas.");
 
             async Task Command(string sql, string? company = null)
             {

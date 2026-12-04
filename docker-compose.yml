@@ -11,6 +11,9 @@ x-atlas-api: &atlas-api
     Database__PasswordFile: /run/secrets/atlas_db_password
     DataProtection__Path: /var/lib/atlas/keys
     Atlas__Cnpj: ${ATLAS_CNPJ:-}
+    EmissaoApi__Origens__0: ${ATLAS_EMISSAO_API_ORIGEM_1:-}
+    EmissaoApi__Origens__1: ${ATLAS_EMISSAO_API_ORIGEM_2:-}
+    EmissaoApi__Origens__2: ${ATLAS_EMISSAO_API_ORIGEM_3:-}
   secrets: [atlas_db_password]
 
 services:
@@ -40,6 +43,12 @@ services:
 
   api:
     <<: *atlas-api
+    healthcheck:
+      test: [CMD, dotnet, Atlas.Api.dll, --check-ready]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     volumes:
       - keys:/var/lib/atlas/keys
     depends_on:
@@ -50,7 +59,9 @@ services:
     build: ./frontend
     ports:
       - "127.0.0.1:${ATLAS_PORT:-3001}:3000"
-    depends_on: [api]
+    depends_on:
+      api:
+        condition: service_healthy
 
 secrets:
   atlas_db_password:

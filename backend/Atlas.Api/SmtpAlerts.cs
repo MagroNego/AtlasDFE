@@ -43,7 +43,7 @@ internal sealed class SmtpAlerts(string connection, string cnpj, OperationalSett
         await using (var prepare = new NpgsqlCommand("""
             INSERT INTO atlas_alertas_entregas(cnpj,nsu,email)
             SELECT a.cnpj,a.nsu,r.email FROM atlas_alertas a CROSS JOIN unnest($2::text[]) AS r(email)
-            WHERE a.cnpj=$1 ON CONFLICT DO NOTHING
+            WHERE a.cnpj=$1 AND substring(a.chave,7,14)=a.cnpj ON CONFLICT DO NOTHING
             """, db, tx))
         {
             prepare.Parameters.AddWithValue(cnpj);
@@ -53,7 +53,8 @@ internal sealed class SmtpAlerts(string connection, string cnpj, OperationalSett
         var pending = new List<(long Nsu, string Key, string Mail)>();
         await using (var select = new NpgsqlCommand("""
             SELECT e.nsu,a.chave,e.email FROM atlas_alertas_entregas e JOIN atlas_alertas a USING(cnpj,nsu)
-            WHERE e.cnpj=$1 AND e.email=ANY($2) AND enviado_em IS NULL AND tentar_em <= now()
+            WHERE e.cnpj=$1 AND substring(a.chave,7,14)=a.cnpj
+              AND e.email=ANY($2) AND enviado_em IS NULL AND tentar_em <= now()
             ORDER BY tentar_em,nsu,email LIMIT 1
             """, db, tx))
         {

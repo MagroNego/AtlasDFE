@@ -1,10 +1,33 @@
-# Atlas DFE na arquitetura do Oculus
+# Instalação e migração do Atlas DFE
 
 A nova Consulta usa Next.js e TypeScript no frontend. O backend usa ASP.NET Core 10 com os projetos `Atlas.Api`, `Atlas.Domain` e `Atlas.Infrastructure`. A aplicação abre a mesma origem para a interface e a API, usa sessão Identity e grava suas tabelas no PostgreSQL com migrações EF Core.
 
 A busca aceita número da NF-e ou chave de acesso. Ela mostra eventos, CC-e, vínculos CT-e e a situação de cancelamento da cópia local. A tela informa quando houve a última importação. Várias notas com o mesmo número aparecem como resultados separados.
 
 O importador lê um snapshot consistente do SQLite ou SQLCipher e substitui, em uma transação, a cópia de Consulta daquele CNPJ no PostgreSQL. O comando em C# preserva os eventos, os vínculos CT-e, as CC-e e a situação de cancelamento da origem. A origem continua sendo o banco operacional, com seu próprio cursor, fila, respostas pendentes e agendamento. A nova versão já oferece sincronização SEFAZ, Emissão, importação de XML e exportações de Emissão e Manifestação. A virada operacional ainda depende da validação com a base e o certificado da empresa.
+
+## Homologação e produção
+
+O [README](../README.md#implantação-com-https) descreve o Compose de produção
+com HTTPS e o [procedimento de backup e restauração](../README.md#backup-e-restauração-em-prd).
+Use os dois arquivos Compose também ao criar o primeiro administrador de produção.
+
+Homologue o ZIP em Docker com `bash infra/smoke-prd.sh` antes de instalar.
+Em uma base separada, confira os relatórios e o cursor após importar uma cópia
+autorizada do legado. Para a primeira coleta em produção, siga a transferência
+de estado deste guia.
+
+### Operação sem certificado fiscal
+
+Com a agenda SEFAZ desativada, a instalação aceita histórico importado, XML/ZIP e
+XML pela API. A sincronização por API de emissor fica em Emissão. Para testar
+interpretação de retornos sem consultar a SEFAZ, use o replay em uma base de teste.
+
+Quando a TI mantém o certificado fora de contêineres, o comando C# de sincronização
+pode rodar em um host autorizado com acesso privado ao mesmo PostgreSQL. Configure
+o agendamento nesse host, preserve o mesmo CNPJ e deixe o agendador do contêiner
+desativado. Valide a identidade de execução, o acesso ao certificado e o fluxo com a
+SEFAZ antes da virada.
 
 ## Executar localmente no Windows
 
@@ -91,6 +114,8 @@ dotnet run --project backend/Atlas.Api -- --reprocessar-sefaz distNSU 0000000000
 
 Informe o NSU enviado na requisição original. Para `consNSU`, carregue primeiro uma resposta `distNSU` que estabeleça o cursor. O replay guarda o XML bruto antes de validar, grava os documentos e o cursor juntos e ignora a reaplicação da mesma resposta. O processamento de `consNSU` e a rejeição 656 preservam o cursor. O replay preserva os documentos para verificação. Para consultar a SEFAZ com certificado e publicar na Consulta, use os comandos de sincronização manual.
 
+Uma resposta inválida fica arquivada com o motivo em **Status SEFAZ**. O Atlas preserva o último NSU confirmado e exclui essa resposta do reprocessamento automático. Na próxima execução elegível, a coleta retoma a partir do NSU salvo.
+
 O teste de protocolo roda com `dotnet run --project tests/Atlas.Sefaz.Checks`. Para executar também a integração, configure `ATLAS_TEST_DATABASE` apontando para um PostgreSQL de teste vazio cujo nome comece por `atlas_test_` e aplique as migrações nele antes de executar.
 
 ## Sincronização manual em C#
@@ -159,7 +184,7 @@ Na tela **Aging**, envie o TXT delimitado, o XLSX de uma aba ou o PDF do Infor L
 
 ## Contas e auditoria
 
-A conta criada por `--bootstrap-admin` recebe o perfil Administrador. Se a conta já foi criada em uma revisão anterior do Atlas C#, aplique as migrações e execute `dotnet run --project backend/Atlas.Api -- --promover-admin email@empresa.com` para o e-mail escolhido. Use o painel **Administração → Contas e auditoria** para cadastrar, editar, excluir, trocar senhas e bloquear ou liberar acessos. O perfil Consulta pode ler dados fiscais. Fiscal e Administrador também podem exportar. Usuários .NET existentes sem perfil explícito mantêm acesso de Fiscal. Em **Perfil**, o usuário pode editar seus dados mediante confirmação da senha. Para habilitar solicitação de conta, configure `Atlas__SelfRegistration=true`. Cada conta solicitada começa bloqueada como Consulta e exige liberação administrativa. As contas antigas do Python precisam ser cadastradas novamente.
+A conta criada por `--bootstrap-admin` recebe o perfil Administrador. Se a conta já foi criada em uma revisão anterior do Atlas C#, aplique as migrações e execute `dotnet run --project backend/Atlas.Api -- --promover-admin email@empresa.com` para o e-mail escolhido. Use o painel **Administração → Contas e auditoria** para cadastrar, editar, excluir, trocar senhas e bloquear ou liberar acessos. O perfil Consulta pode ler dados fiscais. Fiscal e Administrador também podem exportar. A migração atribui o perfil Fiscal às contas .NET já existentes sem perfil do Atlas para preservar o acesso delas. A exportação exige perfil Fiscal ou Administrador. Em **Perfil**, o usuário pode editar seus dados mediante confirmação da senha. Para habilitar solicitação de conta, configure `Atlas__SelfRegistration=true`. Cada conta solicitada começa bloqueada como Consulta e exige liberação administrativa. As contas antigas do Python precisam ser cadastradas novamente.
 
 ## Alertas por e-mail
 

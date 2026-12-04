@@ -130,7 +130,7 @@ internal static class SefazConsulta
         command.Parameters.AddWithValue(NpgsqlDbType.Jsonb,
             JsonSerializer.Serialize(new { cancelada = canceled, eventos = events, ctes = links }));
         await command.ExecuteNonQueryAsync(token);
-        if (acceptedEvent && code == "210240" && !imported)
+        if (acceptedEvent && code == "210240" && !imported && key[6..20] == cnpj)
         {
             await using var alert = new NpgsqlCommand("""
                 INSERT INTO atlas_alertas(cnpj,nsu,chave)

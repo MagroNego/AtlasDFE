@@ -131,8 +131,14 @@ export default function Emissao() {
   return <section className="tela-fiscal tela-emissao">
     <div className="titulo-fiscal">
       <h1>Emissão</h1>
-      {session.administrador && <button type="button" className="secundario" aria-haspopup="dialog" disabled={busy}
-        onClick={() => { setImportError(""); setImportOpen(true); }}>Importar XML ou ZIP</button>}
+      <div className="form-acoes">
+        {session.podeExportar !== false && <Link href="/emissao/receptor-xml" className="acao">XMLs recebidos por API</Link>}
+        {session.administrador && <>
+          <Link href="/emissao/sincronizacao" className="acao">Sincronização por API</Link>
+          <button type="button" className="secundario" aria-haspopup="dialog" disabled={busy}
+            onClick={() => { setImportError(""); setImportOpen(true); }}>Importar XML ou ZIP</button>
+        </>}
+      </div>
     </div>
     {session.administrador && importOpen && <Janela titulo="Importar notas de emissão"
       busy={busy} onClose={() => setImportOpen(false)}>

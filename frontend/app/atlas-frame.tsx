@@ -12,6 +12,7 @@ type Session = { autenticado: boolean; administrador: boolean; podeExportar?: bo
 type SessionContext = { session: Session; refreshSession: () => Promise<void> };
 const AtlasSession = createContext<SessionContext | null>(null);
 const themeKey = "nfe-theme";
+const logoutKey = "atlas-sessao-encerrada";
 
 export function useAtlasSession() {
   const context = useContext(AtlasSession);
@@ -40,6 +41,7 @@ function MarcaAtlas() {
 const sections = [
   { path: "/", label: "Consulta" },
   { path: "/emissao", label: "Emissão" },
+  { path: "/recebimento", label: "Recebimento", exportOnly: true },
   { path: "/status", label: "Status SEFAZ" },
   { path: "/downloads", label: "Downloads", exportOnly: true },
   { path: "/aging", label: "Aging List", exportOnly: true },
@@ -66,33 +68,72 @@ export default function AtlasFrame({ children }: { children: ReactNode }) {
   const [contaAberta, setContaAberta] = useState(false);
   const [menuAberto, setMenuAberto] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const principal = useRef<HTMLElement>(null);
   const conteudo = useRef<HTMLDivElement>(null);
+  const sessionRequest = useRef<AbortController>(null);
   const telaAnterior = useRef(pathname);
-  const exportPage = pathname === "/downloads" || pathname === "/aging";
+  const exportPage = sections.some(section => section.exportOnly && section.path === pathname)
+    || pathname === "/emissao/receptor-xml";
   const adminPage = pathname === "/admin" || pathname.startsWith("/admin/");
 
-  const refreshSession = useCallback(async () => {
+  const checkSession = useCallback(async (background = false) => {
+    if (background && sessionRequest.current) return;
+    sessionRequest.current?.abort();
+    const request = new AbortController();
+    sessionRequest.current = request;
     try {
-      const response = await fetch("/api/sessao", { cache: "no-store" });
+      const response = await fetch("/api/sessao", { cache: "no-store", signal: request.signal });
       if (!response.ok) throw new Error();
-      setSession(await response.json());
+      const next = await response.json() as Session;
+      if (request.signal.aborted) return;
+      setSession(next);
       setSessionError(false);
+      if (!next.autenticado) {
+        setContaAberta(false);
+        setMenuAberto(false);
+      }
     } catch {
+      if (request.signal.aborted || background) return;
       setSession(undefined);
       setSessionError(true);
+    } finally {
+      if (sessionRequest.current === request) sessionRequest.current = null;
     }
   }, []);
 
-  useEffect(() => { void refreshSession(); }, [refreshSession]);
+  const refreshSession = useCallback(() => checkSession(), [checkSession]);
+
+  useEffect(() => {
+    void refreshSession();
+    const onFocus = () => void checkSession(true);
+    const onRestore = (event: PageTransitionEvent) => { if (event.persisted) void refreshSession(); };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== logoutKey || !event.newValue) return;
+      setSession(undefined);
+      setContaAberta(false);
+      setMenuAberto(false);
+      void refreshSession();
+    };
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("pageshow", onRestore);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      sessionRequest.current?.abort();
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("pageshow", onRestore);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [checkSession, refreshSession]);
 
   useLayoutEffect(() => {
     if (telaAnterior.current === pathname) return;
     telaAnterior.current = pathname;
     setMenuAberto(false);
+    principal.current?.focus({ preventScroll: true });
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const animation = conteudo.current?.animate?.(
-      [{ opacity: 0.72, translate: "0 3px" }, { opacity: 1, translate: "none" }],
-      { duration: 160, easing: "ease-out" },
+      [{ opacity: 0.88 }, { opacity: 1 }],
+      { duration: 140, easing: "ease-out" },
     );
     return () => animation?.cancel();
   }, [pathname]);
@@ -123,7 +164,9 @@ export default function AtlasFrame({ children }: { children: ReactNode }) {
       }
       if (action === "logout") {
         setSession(undefined);
+        setContaAberta(false);
         setMenuAberto(false);
+        try { localStorage.setItem(logoutKey, String(Date.now())); } catch { /* Other tabs revalidate on focus. */ }
         router.replace("/");
       }
       await refreshSession();
@@ -214,8 +257,8 @@ export default function AtlasFrame({ children }: { children: ReactNode }) {
         }}>
         <nav aria-label="Navegação principal">
           {sections.filter(section => (!section.admin || session.administrador) && (!section.exportOnly || session.podeExportar !== false)).map(section => (
-            <Link key={section.path} href={section.path} aria-current={section.admin && adminPage ? "location" : pathname === section.path ? "page" : undefined}
-              onClick={() => setMenuAberto(false)}>
+            <Link key={section.path} href={section.path} aria-current={(section.admin && adminPage) || (section.path === "/emissao" && pathname.startsWith("/emissao/")) ? "location" : pathname === section.path ? "page" : undefined}
+              onClick={() => { if (menuAberto && pathname === section.path) fecharMenu(); else setMenuAberto(false); }}>
               {section.label}{section.path === "/downloads" && <DownloadsBadge key={session.token} />}
             </Link>
           ))}
@@ -225,7 +268,7 @@ export default function AtlasFrame({ children }: { children: ReactNode }) {
             aria-current={pathname === section.path ? "page" : undefined} onClick={() => setMenuAberto(false)}>{section.label}</Link>)}
         </nav>}
       </aside>}
-      <main id="conteudo" className={session?.autenticado === false ? "acesso-main" : undefined} tabIndex={-1}>
+      <main id="conteudo" ref={principal} className={session?.autenticado === false ? "acesso-main" : undefined} tabIndex={-1}>
         {error && <p role="alert" className="erro">{error}</p>}
         {sessionError && <section className="painel login">
           <h1>Sessão indisponível</h1>

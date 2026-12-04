@@ -73,6 +73,16 @@ internal static class EmissionChecks
             Check((await store.ImportAsync(owner, [("teste.xml", changed)], default)).Existing == 1, "XML diferente não substitui a nota");
             var unchanged = await reports.ReadAsync(owner, "itens", "Alterada", null, null, "", "", key, 0, 101, default);
             Check(unchanged.Linhas.Count == 0, "conteúdo original preservado");
+            using var cancellation = new MemoryStream(Encoding.UTF8.GetBytes($"""
+                <procEventoNFe xmlns="http://www.portalfiscal.inf.br/nfe">
+                  <evento><infEvento><tpAmb>1</tpAmb><CNPJ>{owner}</CNPJ><chNFe>{key}</chNFe>
+                    <tpEvento>110111</tpEvento><nSeqEvento>1</nSeqEvento></infEvento></evento>
+                  <retEvento><infEvento><tpAmb>1</tpAmb><chNFe>{key}</chNFe><tpEvento>110111</tpEvento>
+                    <nSeqEvento>1</nSeqEvento><cStat>135</cStat><nProt>000000000000001</nProt></infEvento></retEvento>
+                </procEventoNFe>
+                """));
+            var integration = await store.ImportLoggedAsync(owner, [("cancelamento.xml", cancellation)], "", default, onlyNotes: true);
+            Check(integration.Erros == 1 && integration.Cancelamentos == 0, "integração não publica cancelamentos na Consulta");
             Console.WriteLine("Emissão: XML, pesos, filtros combinados, retenções, resumo e isolamento por CNPJ conferidos.");
         }
         finally

@@ -53,3 +53,14 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+  production:
+    name: Pacote de produção
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testar a instalação a partir do pacote de release
+        run: |
+          bash .github/scripts/package-release.sh "$RUNNER_TEMP/atlas.zip"
+          unzip -q "$RUNNER_TEMP/atlas.zip" -d "$RUNNER_TEMP/atlas-package"
+          bash "$RUNNER_TEMP/atlas-package/AtlasDFE/infra/smoke-prd.sh"

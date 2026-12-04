@@ -12,6 +12,7 @@ type Entry = {
   cstat: number | null;
   cursor: number | null;
   documentos: number | null;
+  erroValidacao?: string | null;
 };
 
 type Integrity = {
@@ -31,6 +32,7 @@ type Status = {
     ultimaGravacao: string | null;
     ultimaReserva: string | null;
     respostasPendentes: number;
+    respostasRejeitadas?: number;
     pendenteDesde: string | null;
     filaPendente: number;
     emExecucao: boolean;
@@ -58,6 +60,7 @@ const nsu = (value: number | null) => value === null ? "—" : String(value).pad
 
 function result(entry: Entry) {
   if (entry.tipo === "envio") return "Tentativa registrada";
+  if (entry.erroValidacao) return `Resposta inválida · ${entry.erroValidacao}`;
   switch (entry.cstat) {
     case null: return "Resposta armazenada, processamento pendente";
     case 137: return entry.recuperacao ? "137 · NSU indisponível" : "137 · Nenhum documento disponível";
@@ -174,6 +177,7 @@ export default function SefazStatus() {
           <div><dt>Última gravação de resposta</dt><dd>{date(snapshot.ultimaGravacao)}</dd></div>
           <div><dt>Respostas pendentes</dt><dd>{snapshot.respostasPendentes}
             {snapshot.pendenteDesde && <small> · Mais antiga em {date(snapshot.pendenteDesde)}</small>}</dd></div>
+          {!!snapshot.respostasRejeitadas && <div><dt>Respostas inválidas</dt><dd>{snapshot.respostasRejeitadas}</dd></div>}
           <div><dt>Fila de recuperação</dt><dd>{snapshot.filaPendente} pendente(s)
             {session.administrador && <> · <Link href="/admin">Abrir fila</Link></>}</dd></div>
         </dl>

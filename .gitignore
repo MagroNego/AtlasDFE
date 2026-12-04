@@ -43,6 +43,8 @@ dist/
 !/secrets/.gitkeep
 /logs/*
 !/logs/.gitkeep
+atlas.dump
+atlas-keys.tar
 
 # 2.6.0
 

@@ -172,8 +172,8 @@ details[open] > form { padding-top: 12px; }
 
 @media (prefers-reduced-motion: no-preference) {
   :is(.mensagem, .erro, p[role="status"], p[role="alert"]):not(.sr-only, .linha-detalhe *),
-  .tabela .linha-detalhe > td {
-    animation: atlas-aparecer 160ms ease-out;
+  .tabela .linha-detalhe > td, .janela-atlas[open] {
+    animation: atlas-aparecer 150ms ease-out;
   }
 }
 
@@ -509,4 +509,35 @@ button.acao-perigo:hover { background: var(--erro-fundo); }
   .conta-linha > button { grid-column: 3; grid-row: 1 / 3; }
   .conta-estado { grid-column: 2; }
   .seletor-arquivo small { white-space: normal; }
+}
+
+.tela-integracoes > .painel-fiscal + .painel-fiscal { margin-top: 14px; }
+.seletor-emissor { max-inline-size: 17rem; margin-bottom: 12px; }
+.campos-integracao { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.25fr); }
+.tela-integracoes .inline-check { margin-top: 10px; }
+@media (max-width: 640px) {
+  .campos-integracao { grid-template-columns: minmax(0, 1fr); }
+  .menu-temas { position: static; }
+  .opcoes-tema { inset-inline-end: var(--espaco-pagina); }
+  :is(.tabela-consulta, .tabela-emissao) td > code,
+  .consulta-chave code { display: inline-block; max-inline-size: 23ch; overflow-wrap: anywhere; }
+}
+
+.caixa-xml-rotulo { display: none; }
+.caixa-xml .paginacao { margin-top: 12px; }
+
+@media (max-width: 640px) {
+  .caixa-xml .tabela-rolagem { max-height: none; border: 0; padding: 4px; margin: -4px; }
+  .caixa-xml-tabela { display: block; background: transparent; }
+  .caixa-xml-tabela thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .caixa-xml-tabela tbody { display: grid; gap: 10px; }
+  .caixa-xml-tabela tbody tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 10px; padding: 12px;
+    border: 1px solid var(--linha); border-radius: var(--raio); background: var(--superficie);
+  }
+  .caixa-xml-tabela tbody :is(td, th) { min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .caixa-xml-parte, .caixa-xml-recebido { grid-column: 1 / -1; }
+  .caixa-xml-download { grid-column: 2; grid-row: 1; justify-self: end; align-self: center; }
+  .caixa-xml-download .acao { padding-inline: 9px; white-space: nowrap; }
+  .caixa-xml-rotulo { display: block; color: var(--muted); font-size: .75rem; font-weight: 600; }
 }

@@ -171,50 +171,59 @@ internal static class ConsultaEndpoints
     {
         await using var db = new NpgsqlConnection(connection);
         await db.OpenAsync(token);
-        await using var command = new NpgsqlCommand("""
+        string emissionSource = includeEmission ? """
+            UNION ALL
+            SELECT e.chave, e.numero, e.serie, '{"cancelada":false,"eventos":[],"ctes":[]}'::jsonb
+            FROM emissao_notas e
+            WHERE e.cnpj=@cnpj AND substring(e.chave,7,14)=@cnpj
+              AND (@chaves IS NULL OR e.chave=ANY(@chaves))
+              AND (@numeros IS NULL OR e.numero=ANY(@numeros))
+              AND NOT EXISTS (SELECT 1 FROM consulta_notas n WHERE n.cnpj=e.cnpj AND n.chave=e.chave)
+            """ : "";
+        await using var command = new NpgsqlCommand($$"""
             WITH notas AS (
                 SELECT chave, numero, serie, detalhe FROM consulta_notas
-                WHERE cnpj=@cnpj AND (@chaves IS NULL OR chave=ANY(@chaves))
+                WHERE cnpj=@cnpj AND substring(chave,7,14)=@cnpj
+                  AND (@chaves IS NULL OR chave=ANY(@chaves))
                   AND (@numeros IS NULL OR numero=ANY(@numeros))
-                UNION ALL
-                SELECT e.chave, e.numero, e.serie, '{"cancelada":false,"eventos":[],"ctes":[]}'::jsonb
-                FROM emissao_notas e
-                WHERE @inclui_emissao AND e.cnpj=@cnpj AND (@chaves IS NULL OR e.chave=ANY(@chaves))
-                  AND (@numeros IS NULL OR e.numero=ANY(@numeros))
-                  AND NOT EXISTS (SELECT 1 FROM consulta_notas n WHERE n.cnpj=e.cnpj AND n.chave=e.chave)
+                {{emissionSource}}
+            ),
+            pagina AS (
+                SELECT n.*, coalesce(m.cancelada,false) AS manual, eventos.filtrados
+                FROM notas n
+                LEFT JOIN atlas_situacao_atual m ON m.cnpj=@cnpj AND m.chave=n.chave
+                CROSS JOIN LATERAL (
+                    SELECT coalesce((n.detalhe->>'cancelada')::boolean,false) OR coalesce(m.cancelada,false) AS cancelada
+                ) estado
+                CROSS JOIN LATERAL (
+                    SELECT CASE WHEN @inicio IS NULL AND @fim IS NULL AND @codigo IS NULL THEN n.detalhe->'eventos'
+                        ELSE coalesce((
+                            SELECT jsonb_agg(evento ORDER BY posicao)
+                            FROM jsonb_array_elements(n.detalhe->'eventos') WITH ORDINALITY AS itens(evento,posicao)
+                            CROSS JOIN LATERAL (
+                                SELECT CASE
+                                    WHEN left(evento->>'data',10) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN left(evento->>'data',10)
+                                    WHEN left(evento->>'data',10) ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$'
+                                      THEN substr(evento->>'data',7,4)||'-'||substr(evento->>'data',4,2)||'-'||left(evento->>'data',2)
+                                END AS dia
+                            ) datas
+                            WHERE (@codigo IS NULL OR evento->>'codigo'=@codigo)
+                              AND (@inicio IS NULL OR dia>=@inicio)
+                              AND (@fim IS NULL OR dia<=@fim)
+                        ), '[]'::jsonb)
+                    END AS filtrados
+                ) eventos
+                WHERE (@situacao IS NULL OR estado.cancelada=(@situacao='cancelada'))
+                  AND ((@inicio IS NULL AND @fim IS NULL AND @codigo IS NULL) OR jsonb_array_length(eventos.filtrados)>0)
+                ORDER BY n.chave LIMIT @limite OFFSET @pular
             )
-            SELECT n.chave, n.numero, n.serie, n.detalhe, coalesce(m.cancelada,false),
-                   coalesce(jsonb_array_length(e.itens)>0,false), eventos.filtrados
-            FROM notas n
-            LEFT JOIN emissao_notas e ON e.cnpj=@cnpj AND e.chave=n.chave
-            LEFT JOIN atlas_situacao_atual m ON m.cnpj=@cnpj AND m.chave=n.chave
-            CROSS JOIN LATERAL (
-                SELECT coalesce((n.detalhe->>'cancelada')::boolean,false) OR coalesce(m.cancelada,false) AS cancelada
-            ) estado
-            CROSS JOIN LATERAL (
-                SELECT CASE WHEN @inicio IS NULL AND @fim IS NULL AND @codigo IS NULL THEN n.detalhe->'eventos'
-                    ELSE coalesce((
-                        SELECT jsonb_agg(evento ORDER BY posicao)
-                        FROM jsonb_array_elements(n.detalhe->'eventos') WITH ORDINALITY AS itens(evento,posicao)
-                        CROSS JOIN LATERAL (
-                            SELECT CASE
-                                WHEN left(evento->>'data',10) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN left(evento->>'data',10)
-                                WHEN left(evento->>'data',10) ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$'
-                                  THEN substr(evento->>'data',7,4)||'-'||substr(evento->>'data',4,2)||'-'||left(evento->>'data',2)
-                            END AS dia
-                        ) datas
-                        WHERE (@codigo IS NULL OR evento->>'codigo'=@codigo)
-                          AND (@inicio IS NULL OR dia>=@inicio)
-                          AND (@fim IS NULL OR dia<=@fim)
-                    ), '[]'::jsonb)
-                END AS filtrados
-            ) eventos
-            WHERE (@situacao IS NULL OR estado.cancelada=(@situacao='cancelada'))
-              AND ((@inicio IS NULL AND @fim IS NULL AND @codigo IS NULL) OR jsonb_array_length(eventos.filtrados)>0)
-            ORDER BY n.chave LIMIT @limite OFFSET @pular
+            SELECT p.chave, p.numero, p.serie, p.detalhe, p.manual,
+                   coalesce(jsonb_array_length(e.itens)>0,false), p.filtrados
+            FROM pagina p
+            LEFT JOIN emissao_notas e ON e.cnpj=@cnpj AND e.chave=p.chave
+            ORDER BY p.chave
             """, db);
         command.Parameters.AddWithValue("cnpj", cnpj);
-        command.Parameters.AddWithValue("inclui_emissao", includeEmission);
         command.Parameters.AddWithValue("limite", limit);
         command.Parameters.AddWithValue("pular", skip);
         command.Parameters.AddWithValue("chaves", NpgsqlDbType.Array | NpgsqlDbType.Text, (object?)filter.Chaves ?? DBNull.Value);

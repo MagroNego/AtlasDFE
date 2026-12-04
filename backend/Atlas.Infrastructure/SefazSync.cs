@@ -47,7 +47,9 @@ public sealed class SefazSync(string connectionString, HttpClient client)
         var inbox = new SefazInbox(connectionString);
         await using (var pending = new NpgsqlCommand("""
             SELECT nsu_enviado, recuperacao, xml FROM sefaz_respostas
-            WHERE cnpj=$1 AND cstat IS NULL ORDER BY recuperacao, recebido_em, nsu_enviado, hash LIMIT 1
+            WHERE cnpj=$1 AND cstat IS NULL AND erro_validacao IS NULL
+                AND (NOT recuperacao OR EXISTS (SELECT 1 FROM sefaz_estado WHERE cnpj=$1))
+            ORDER BY recuperacao, recebido_em, nsu_enviado, hash LIMIT 1
             """, db, run))
         {
             pending.Parameters.AddWithValue(cnpj);

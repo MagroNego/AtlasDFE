@@ -4,11 +4,12 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Janela } from "../../janela";
 import { useAtlasSession } from "../../atlas-frame";
 
-type Account = { id: string; email: string; userName: string; perfil: string; ativa: boolean; minhaConta: boolean };
+type Account = { id: string; email: string; userName: string; perfil: string | null; ativa: boolean; minhaConta: boolean };
 type Audit = { usuario: string; acao: string; alvo: string; criadoEm: string };
 type Action = "criar" | "editar" | "senha" | "bloquear" | "liberar" | "excluir";
 
 const roles: Record<string, string> = { administrador: "Administrador", fiscal: "Fiscal", consulta: "Consulta" };
+const roleLabel = ({ perfil }: Account) => perfil === null ? "Sem perfil" : roles[perfil];
 const actions: Record<Action, string> = {
   criar: "Criar conta", editar: "Editar dados e perfil", senha: "Trocar senha",
   bloquear: "Inativar conta", liberar: "Ativar conta", excluir: "Excluir conta",
@@ -97,7 +98,7 @@ export default function Accounts() {
 
   const query = search.trim().toLocaleLowerCase("pt-BR");
   const matches = accounts?.filter(account =>
-    [account.email, account.userName, roles[account.perfil]].some(value => value?.toLocaleLowerCase("pt-BR").includes(query)));
+    [account.email, account.userName, roleLabel(account)].some(value => value?.toLocaleLowerCase("pt-BR").includes(query)));
 
   return <section className="tela-fiscal">
     <div className="titulo-fiscal">
@@ -116,7 +117,7 @@ export default function Accounts() {
           <span className="conta-avatar" aria-hidden="true">{(account.userName || account.email).slice(0, 1).toUpperCase()}</span>
           <div className="conta-dados">
             <strong>{account.email}</strong>
-            <small>{[account.userName !== account.email && account.userName, roles[account.perfil], account.minhaConta && "Você"].filter(Boolean).join(" · ")}</small>
+            <small>{[account.userName !== account.email && account.userName, roleLabel(account), account.minhaConta && "Você"].filter(Boolean).join(" · ")}</small>
           </div>
           <span className="conta-estado" data-ativa={account.ativa}>{account.ativa ? "Ativa" : "Inativa"}</span>
           {!account.minhaConta && <button type="button" className="secundario controle-icone" aria-haspopup="dialog"
@@ -149,7 +150,7 @@ export default function Accounts() {
         {(stage === "criar" || stage === "editar") && <>
           <label>Usuário (opcional)<input name="usuario" maxLength={60} autoComplete="off"
             defaultValue={selected?.userName === selected?.email ? "" : selected?.userName} /></label>
-          <label>Perfil<select name="perfil" defaultValue={selected?.perfil ?? "fiscal"}>
+          <label>Perfil<select name="perfil" defaultValue={selected ? selected.perfil ?? "consulta" : "fiscal"}>
             {Object.entries(roles).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select></label>
         </>}

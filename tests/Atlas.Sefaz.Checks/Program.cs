@@ -71,7 +71,34 @@ if (Environment.GetEnvironmentVariable("ATLAS_TEST_DATABASE") is { } connection)
     using var client = new HttpClient(fake);
     var live = new SefazSync(connection, client);
     var instant = DateTimeOffset.Parse("2026-11-14T01:00:00Z");
-    var result = await live.RunAsync(liveCnpj, "33", 90, null, instant, new(22,0), new(4,0), default);
+    string nsu90 = Response(138, $"<ultNSU>90</ultNSU><maxNSU>94</maxNSU><loteDistDFeInt>{Document(90)}</loteDistDFeInt>");
+    await inbox.ReplayAsync(liveCnpj, 89, false, Encoding.UTF8.GetBytes(nsu90), default);
+    byte[] malformed = [];
+    await using (var historical = new NpgsqlConnection(connection))
+    {
+        await historical.OpenAsync();
+        await using var pending = new NpgsqlCommand("""
+            INSERT INTO sefaz_respostas(cnpj,nsu_enviado,recuperacao,hash,xml)
+            VALUES ($1,90,false,$2,$3)
+            """, historical);
+        pending.Parameters.AddWithValue(liveCnpj);
+        pending.Parameters.AddWithValue(System.Security.Cryptography.SHA256.HashData(malformed));
+        pending.Parameters.AddWithValue(malformed);
+        await pending.ExecuteNonQueryAsync();
+    }
+    var statusStore = new SefazStatusStore(connection);
+    Check((await statusStore.ReadAsync(liveCnpj, default)).RespostasPendentes == 1);
+    try
+    {
+        await live.RunAsync(liveCnpj, "33", null, null, instant, new(22,0), new(4,0), default);
+        throw new Exception("Uma resposta pendente inválida deveria ser rejeitada.");
+    }
+    catch (InvalidDataException) { }
+    var rejectedStatus = await statusStore.ReadAsync(liveCnpj, default);
+    Check(fake.Requests == 0 && rejectedStatus.UltNsu == 90 && rejectedStatus.MaxNsu == 94
+        && rejectedStatus.RespostasRejeitadas == 1 && rejectedStatus.RespostasPendentes == 0
+        && rejectedStatus.Atividade.Any(entry => entry.Nsu == 90 && entry.ErroValidacao is not null));
+    var result = await live.RunAsync(liveCnpj, "33", null, null, instant.AddHours(1), new(22,0), new(4,0), default);
     Check(result?.Cursor == 94 && fake.Requests == 1);
     Check(await live.RunAsync(liveCnpj, "33", null, null, instant, new(22,0), new(4,0), default) is null);
     Check(fake.Requests == 1);
@@ -88,6 +115,19 @@ if (Environment.GetEnvironmentVariable("ATLAS_TEST_DATABASE") is { } connection)
         Check((int?)await command.ExecuteScalarAsync() == 1);
         command.CommandText = "SELECT count(*) FROM atlas_alertas WHERE cnpj=$1 AND chave=$2 AND nsu=94";
         Check((long?)await command.ExecuteScalarAsync() == 1);
+    }
+
+    const string supplierKey = "33261112345678000350550010000962031000000000";
+    var supplierEvent = Response(138, $"<ultNSU>0</ultNSU><maxNSU>0</maxNSU><loteDistDFeInt>{EventDocument(8, supplierKey, "210240")}</loteDistDFeInt>");
+    var supplier = await inbox.ReplayAsync(liveCnpj, 8, true, Encoding.UTF8.GetBytes(supplierEvent), default, publish: true);
+    Check(supplier.Cursor == 94 && supplier.Documents == 1);
+    await using (var alerts = new NpgsqlConnection(connection))
+    {
+        await alerts.OpenAsync();
+        await using var command = new NpgsqlCommand("SELECT count(*) FROM atlas_alertas WHERE cnpj=$1 AND nsu=8", alerts);
+        command.Parameters.AddWithValue(liveCnpj);
+        if ((long?)await command.ExecuteScalarAsync() != 0)
+            throw new Exception("Operação não realizada em NF-e de fornecedor entrou na fila SMTP.");
     }
 
     var queue = new SefazQueue(connection);
@@ -122,6 +162,16 @@ if (Environment.GetEnvironmentVariable("ATLAS_TEST_DATABASE") is { } connection)
 
     Check(await queue.CancelAsync(liveCnpj, 10, default));
 
+    // Um conflito no segundo documento não deixa o primeiro gravado parcialmente.
+    Check((await Replay(44, true, Response(138, $"<ultNSU>0</ultNSU><maxNSU>0</maxNSU><loteDistDFeInt>{Document(44)}</loteDistDFeInt>"))).Cursor == 42);
+    string conflict = Response(138, $"<ultNSU>44</ultNSU><maxNSU>45</maxNSU><loteDistDFeInt>{Document(43)}{EventDocument(44, key)}</loteDistDFeInt>");
+    try
+    {
+        await Replay(42, false, conflict);
+        throw new Exception("Um lote com NSU conflitante deveria ser rejeitado.");
+    }
+    catch (InvalidDataException error) when (error.Message.Contains("documento diferente", StringComparison.Ordinal)) { }
+
     const string nsuSefaz = "<ultNSU>77</ultNSU>";
     Check((await Replay(42, false, Response(656, nsuSefaz))).Cursor == 42);
     await using var db = new NpgsqlConnection(connection);
@@ -129,20 +179,21 @@ if (Environment.GetEnvironmentVariable("ATLAS_TEST_DATABASE") is { } connection)
     await using var verify = new NpgsqlCommand("""
         SELECT ult_nsu, max_nsu, proxima_tentativa IS NOT NULL,
             (SELECT count(*) FROM sefaz_respostas WHERE cstat IS NULL AND cnpj=$1),
-            (SELECT count(*) FROM sefaz_documentos WHERE cnpj=$1)
+            (SELECT count(*) FROM sefaz_documentos WHERE cnpj=$1),
+            EXISTS (SELECT 1 FROM sefaz_documentos WHERE cnpj=$1 AND nsu=43)
         FROM sefaz_estado WHERE cnpj=$1
         """, db);
     verify.Parameters.AddWithValue(cnpj);
     await using var rows = await verify.ExecuteReaderAsync();
     Check(await rows.ReadAsync());
     Check(rows.GetInt64(0) == 42 && rows.GetInt64(1) == 43 && rows.GetBoolean(2)
-        && rows.GetInt64(3) == 1 && rows.GetInt64(4) == 2);
-    var statusStore = new SefazStatusStore(connection);
+        && rows.GetInt64(3) == 2 && rows.GetInt64(4) == 3 && !rows.GetBoolean(5));
     var status = await statusStore.ReadAsync(cnpj, default);
     Check(status.UltNsu == 42 && status.MaxNsu == 43 && status.PausaAte.HasValue);
-    Check(status.UltimaGravacao.HasValue && status.RespostasPendentes == 1 && status.PendenteDesde.HasValue);
+    Check(status.UltimaGravacao.HasValue && status.RespostasPendentes == 0 && status.PendenteDesde is null
+        && status.RespostasRejeitadas == 2);
     Check(status.Atividade.Any(entry => entry.Cstat == 656)
-        && status.Atividade.Any(entry => entry.Tipo == "resposta" && entry.Cstat is null));
+        && status.Atividade.Any(entry => entry.Tipo == "resposta" && entry.ErroValidacao is not null));
     var scheduledStatus = await statusStore.ReadAsync(liveCnpj, default);
     Check(scheduledStatus.UltNsu == 94 && scheduledStatus.UltimaReserva == nextSlot
         && scheduledStatus.FilaPendente == 0 && scheduledStatus.RespostasPendentes == 0);

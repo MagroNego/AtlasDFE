@@ -17,6 +17,18 @@ internal static class LegacyEmissionImport
         if (tables != 2)
             throw new InvalidDataException("O SQLite contém um esquema incompleto de Emissão.");
 
+        // A migração já detém a trava por CNPJ usada pelas entradas de Emissão.
+        await using (var active = new NpgsqlCommand("""
+            SELECT EXISTS (SELECT 1 FROM atlas_receptor_notas WHERE cnpj=$1 AND fluxo='emissao')
+                OR EXISTS (SELECT 1 FROM atlas_importacao_xml
+                    WHERE cnpj=$1 AND (resultado->>'Notas')::integer > 0)
+            """, target.Connection, target))
+        {
+            active.Parameters.AddWithValue(cnpj);
+            if ((bool?)await active.ExecuteScalarAsync(token) == true)
+                throw new InvalidDataException("A Emissão já recebeu notas nesta base. A migração do legado substituiria esses dados.");
+        }
+
         await using (var clear = new NpgsqlCommand("DELETE FROM emissao_notas WHERE cnpj=$1", target.Connection, target))
         {
             clear.Parameters.AddWithValue(cnpj);

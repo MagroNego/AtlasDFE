@@ -1,0 +1,50 @@
+name: atlas-dfe-prd
+services:
+  db:
+    ports: !reset []
+    restart: unless-stopped
+
+  migrate:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+
+  api:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Atlas__TrustedProxy: ${ATLAS_PRD_PROXY_IP:-172.29.47.250}
+    restart: unless-stopped
+
+  frontend:
+    ports: !reset []
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2.11.9-alpine
+    environment:
+      ATLAS_PRD_HOST: ${ATLAS_PRD_HOST:?Informe o nome HTTPS do Atlas}
+    ports:
+      - "${ATLAS_PRD_BIND_IP:-127.0.0.1}:443:443"
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+    secrets:
+      - atlas_tls_cert
+      - atlas_tls_key
+    networks:
+      default:
+        ipv4_address: ${ATLAS_PRD_PROXY_IP:-172.29.47.250}
+    depends_on:
+      frontend:
+        condition: service_started
+    restart: unless-stopped
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${ATLAS_PRD_SUBNET:-172.29.47.0/24}
+
+secrets:
+  atlas_tls_cert:
+    file: ${ATLAS_PRD_TLS_CERT:?Informe o caminho do certificado HTTPS}
+  atlas_tls_key:
+    file: ${ATLAS_PRD_TLS_KEY:?Informe o caminho da chave privada HTTPS}

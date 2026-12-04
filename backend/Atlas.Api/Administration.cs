@@ -29,10 +29,12 @@ internal static class Administration
             var elevated = await users.GetUsersInRoleAsync(Role);
             var admins = elevated.Select(user => user.Id).ToHashSet(StringComparer.Ordinal);
             var readers = (await users.GetUsersInRoleAsync(Consulta)).Select(user => user.Id).ToHashSet(StringComparer.Ordinal);
+            var fiscal = (await users.GetUsersInRoleAsync(Fiscal)).Select(user => user.Id).ToHashSet(StringComparer.Ordinal);
             return Results.Ok(accounts.Take(500).Select(user => new
             {
                 user.Id, user.Email, user.UserName, MinhaConta = user.Id == actor, Admin = admins.Contains(user.Id),
-                Perfil = admins.Contains(user.Id) ? "administrador" : readers.Contains(user.Id) ? "consulta" : "fiscal",
+                Perfil = admins.Contains(user.Id) ? "administrador" : readers.Contains(user.Id) ? "consulta"
+                    : fiscal.Contains(user.Id) ? "fiscal" : null,
                 Ativa = user.LockoutEnd != DateTimeOffset.MaxValue,
             }));
         });
