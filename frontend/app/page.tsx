@@ -6,7 +6,7 @@ import { ExportarArquivo } from "./exportar-arquivo";
 import { notificarDownload } from "./estado-download";
 import { Fragment, useState, type FormEvent } from "react";
 import { useAtlasSession } from "./atlas-frame";
-import { EventosNota, ResumoManifestacoes, rotulosAcoes, type AcaoNota, type ResultadoConsulta } from "./eventos-nota";
+import { EventosNota, ResumoCtes, ResumoManifestacoes, rotulosAcoes, type AcaoNota, type ResultadoConsulta } from "./eventos-nota";
 import { ItensNota, type ItemNota } from "./itens-nota";
 
 export default function Consulta() {
@@ -178,7 +178,14 @@ export default function Consulta() {
       {!resultado.notas.length ? <p className="mensagem" role="status">Nenhuma NF-e localizada nesta cópia.</p>
         : <div key={pagina} className="tabela-rolagem" tabIndex={0} role="region" aria-label="Resultados da consulta">
           <table className="tabela tabela-consulta" role="table">
-            <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Ações</th><th scope="col" role="columnheader">NF-e</th><th scope="col" role="columnheader">Chave de acesso</th><th scope="col" role="columnheader">Última manifestação</th><th scope="col" role="columnheader">Situação da NF-e</th></tr></thead>
+            <thead role="rowgroup"><tr role="row">
+              <th scope="col" role="columnheader">Ações</th>
+              <th scope="col" role="columnheader">NF-e</th>
+              <th scope="col" role="columnheader">Chave de acesso</th>
+              <th scope="col" role="columnheader">Última manifestação</th>
+              <th scope="col" role="columnheader">Situação da NF-e</th>
+              <th scope="col" role="columnheader">Situação do CT-e</th>
+            </tr></thead>
             <tbody role="rowgroup">
               {resultado.notas.map(nota => {
                 const detalheAberto = detalhe?.chave === nota.chave ? detalhe : undefined;
@@ -225,9 +232,13 @@ export default function Consulta() {
                     <td role="cell" className="consulta-situacao">{cancelada
                       ? <span className="selo selo-cancelado">Cancelada</span>
                       : <span className="situacao-sem-cancelamento">Sem cancelamento</span>}</td>
+                    <td role="cell" className="consulta-cte">
+                      <span className="consulta-cte-rotulo" aria-hidden="true">CT-e</span>
+                      <ResumoCtes ctes={ctes} />
+                    </td>
                   </tr>
                   {detalheAberto && <tr key={detalheAberto.tipo} role="row" className="linha-detalhe" id={`detalhe-${nota.chave}`}>
-                    <td role="cell" colSpan={5}>
+                    <td role="cell" colSpan={6}>
                       {detalheAberto.tipo === "itens"
                         ? <ItensNota chave={nota.chave} items={detalheAberto.itens ?? []} />
                         : <EventosNota detalhe={detalheAberto.tipo === "eventos"

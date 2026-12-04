@@ -28,7 +28,7 @@ function ordemManifestacao(data: string) {
 }
 
 export function ResumoManifestacoes({ eventos }: { eventos: Evento[] }) {
-  const [atual, anterior] = eventos
+  const [atual] = eventos
     .filter(evento => Object.hasOwn(manifestacoes, evento.codigo))
     .map(evento => ({ ...evento, instante: ordemManifestacao(evento.data) }))
     .sort((a, b) => (b.instante - a.instante) || (Number(b.nsu) - Number(a.nsu)));
@@ -39,7 +39,22 @@ export function ResumoManifestacoes({ eventos }: { eventos: Evento[] }) {
   return <div className="resumo-manifestacao">
     <span className="selo selo-manifestacao" data-codigo={atual.codigo}>{manifestacoes[atual.codigo]}</span>
     {dia && <time className="manifestacao-contexto" dateTime={dia[0]}>{dia[3]}/{dia[2]}/{dia[1]}</time>}
-    {anterior && <span className="manifestacao-contexto manifestacao-anterior">Anterior: {manifestacoes[anterior.codigo]}</span>}
+  </div>;
+}
+
+export function ResumoCtes({ ctes }: { ctes: Cte[] }) {
+  if (!ctes.length) return <span className="manifestacao-contexto">Sem CT-e vinculado</span>;
+
+  const totais = new Map<string, number>();
+  for (const cte of ctes) {
+    totais.set(cte.status, (totais.get(cte.status) ?? 0) + 1);
+  }
+
+  return <div className="resumo-cte">
+    {[...totais].map(([status, total]) => <span key={status}
+      className={`selo ${status === "Cancelado" ? "selo-cancelado" : "selo-cte"}`} data-status={status}>
+      {status}{ctes.length > 1 && ` · ${total}`}
+    </span>)}
   </div>;
 }
 

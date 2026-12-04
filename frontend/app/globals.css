@@ -184,12 +184,14 @@ details[open] > form { padding-top: 12px; }
 
 .selo { border-radius: 4px; display: inline-block; padding: 3px 7px; font-weight: 600; font-size: .8rem; }
 .selo-cancelado { color: var(--erro); background: var(--erro-fundo); }
-.resumo-manifestacao { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px; }
-.selo-manifestacao { color: var(--texto); background: var(--selecao); }
-.selo-manifestacao[data-codigo="210200"] { color: light-dark(#14532d, #adf0c4); background: light-dark(#dcfce7, #193b2b); }
+:is(.resumo-manifestacao, .resumo-cte) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px; }
+:is(.selo-manifestacao, .selo-cte) { color: var(--texto); background: var(--selecao); }
+.selo-manifestacao[data-codigo="210200"], .selo-cte[data-status="Autorizado"] {
+  color: light-dark(#14532d, #adf0c4); background: light-dark(#dcfce7, #193b2b);
+}
 .selo-manifestacao:is([data-codigo="210220"], [data-codigo="210240"]) { color: var(--erro); background: var(--erro-fundo); }
 .manifestacao-contexto, .situacao-sem-cancelamento { color: var(--muted); font-size: .8rem; }
-.manifestacao-anterior { flex-basis: 100%; }
+.consulta-cte-rotulo { display: none; }
 
 .tabela-rolagem {
   overflow: auto;
@@ -281,6 +283,10 @@ button.acao-nota[aria-expanded="true"] { background: var(--painel); border-color
   :is(.tabela-consulta, .tabela-emissao) > tbody > .linha-detalhe > td { display: block; padding: 0; }
   .tabela-consulta > tbody > .consulta-nota > .consulta-manifestacao { grid-column: 1 / -1; grid-row: 3; }
   .tabela-consulta > tbody > .consulta-nota > .consulta-situacao { grid-column: 1 / -1; grid-row: 4; }
+  .tabela-consulta > tbody > .consulta-nota > .consulta-cte {
+    grid-column: 1 / -1; grid-row: 5; display: flex; align-items: baseline; gap: 7px;
+  }
+  .consulta-cte-rotulo { display: inline; color: var(--muted); font-size: .8rem; }
   .tabela tbody :is(.consulta-nota, .emissao-nota).aberta { background: var(--selecao); }
   .tabela tbody :is(.consulta-nota, .emissao-nota).aberta > * { background: transparent; }
   .consulta-chave { justify-content: space-between; }
