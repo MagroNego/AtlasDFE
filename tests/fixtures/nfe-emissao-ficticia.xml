@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Documento sintético para importação local no Atlas DFE. Sem autorização fiscal. -->
+<NFe xmlns="http://www.portalfiscal.inf.br/nfe">
+  <infNFe Id="NFe33261211222333000181550010000091011000091015" versao="4.00">
+    <ide>
+      <cUF>33</cUF><cNF>00009101</cNF><natOp>VENDA DE TESTE</natOp>
+      <mod>55</mod><serie>1</serie><nNF>9101</nNF>
+      <dhEmi>2026-12-04T09:00:00-03:00</dhEmi><tpEmis>1</tpEmis><cDV>5</cDV><tpAmb>2</tpAmb>
+    </ide>
+    <emit><CNPJ>11222333000181</CNPJ><xNome>Emitente fictício Atlas</xNome></emit>
+    <dest><CNPJ>99999999000191</CNPJ><xNome>Destinatário fictício</xNome><enderDest><UF>RJ</UF></enderDest></dest>
+    <det nItem="1">
+      <prod><cProd>TESTE01</cProd><xProd>Produto de teste</xProd><NCM>39269090</NCM><CFOP>5102</CFOP>
+        <uCom>UN</uCom><qCom>2.0000</qCom><vUnCom>12.50</vUnCom><vProd>25.00</vProd></prod>
+    </det>
+    <total><ICMSTot><vNF>25.00</vNF></ICMSTot></total>
+  </infNFe>
+</NFe>

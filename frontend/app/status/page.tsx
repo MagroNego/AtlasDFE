@@ -15,17 +15,16 @@ type Entry = {
   erroValidacao?: string | null;
 };
 
-type Integrity = {
-  verificadoEm: string;
-  publicado: boolean;
-  medidas: { nome: string; sqlite: number; postgres: number }[];
-};
-
 type Status = {
-  integridade: Integrity | null;
-  bancoDisponivel: boolean;
+  resumo: {
+    emExecucao: boolean;
+    processandoDocumentos: boolean;
+    ultimaAtualizacao: string | null;
+    coletaAutomatica: boolean;
+    proximaConsulta: string | null;
+  };
   consultadoEm: string;
-  snapshot: {
+  snapshot?: {
     ultNsu: number | null;
     maxNsu: number | null;
     pausaAte: string | null;
@@ -38,7 +37,7 @@ type Status = {
     emExecucao: boolean;
     atividade: Entry[];
   };
-  agenda: {
+  agenda?: {
     habilitada: boolean;
     inicio: string | null;
     fim: string | null;
@@ -68,39 +67,6 @@ function result(entry: Entry) {
     case 656: return "656 · Consumo indevido";
     default: return `${entry.cstat} · Retorno da SEFAZ`;
   }
-}
-
-const amount = new Intl.NumberFormat("pt-BR");
-function MigrationChart({ report }: { report: Integrity | null }) {
-  if (!report) return <p className="muted">Aguardando a primeira conferência da migração SQLite → PostgreSQL.</p>;
-  const counts = report.medidas.filter(row => !row.nome.startsWith("Chaves") && !row.nome.includes("NSU"));
-  const checks = report.medidas.filter(row => !counts.includes(row));
-  const max = Math.max(1, ...counts.map(row => Math.max(row.sqlite, row.postgres)));
-  return <>
-    <p role="status">{report.publicado ? "Conferência concluída" : "Diferenças detectadas. A cópia foi revertida."} · {date(report.verificadoEm)}</p>
-    <div className="integridade-legenda"><span>SQLite</span><span>PostgreSQL</span></div>
-    <ul className="integridade-grafico" aria-label="Comparação dos totais do SQLite e PostgreSQL">
-      {counts.map(row => {
-        return <li key={row.nome}>
-          <span>{row.nome}</span>
-          <div className="integridade-barras">
-            {[row.sqlite, row.postgres].map((value, index) => <div key={index} className="integridade-linha">
-              <span className={index ? "pg" : "sqlite"} style={{ width: `${(value / max) * 100}%` }} aria-hidden="true" />
-              <small aria-label={`${index ? "PostgreSQL" : "SQLite"} ${value}`}>{amount.format(value)}</small>
-            </div>)}
-          </div>
-          {row.sqlite !== row.postgres && <small className="integridade-diferenca">Diferença de {amount.format(row.postgres - row.sqlite)}</small>}
-        </li>;
-      })}
-    </ul>
-    <details>
-      <summary>Chaves e NSU</summary>
-      <ul>{checks.map(row => <li key={row.nome}>{row.nome} · {row.nome.startsWith("Chaves")
-        ? row.sqlite === row.postgres ? "Conferidas" : "Divergentes"
-        : `SQLite ${nsu(row.sqlite)} · PostgreSQL ${row.postgres < 0 ? "—" : nsu(row.postgres)}`}</li>)}</ul>
-    </details>
-    <small>Retrato da última cópia comparada.</small>
-  </>;
 }
 
 export default function SefazStatus() {
@@ -150,10 +116,7 @@ export default function SefazStatus() {
 
   const snapshot = status?.snapshot;
   const agenda = status?.agenda;
-  let execution = "Sem execução em andamento";
-  if (snapshot?.emExecucao) execution = "Sincronização em andamento";
-  else if (snapshot?.respostasPendentes) execution = "Processamento de respostas pendente";
-  else if (snapshot?.ultNsu === null) execution = "Cursor ainda não registrado";
+  const resumo = status?.resumo;
 
   return <section className="tela-fiscal">
     <div className="titulo-fiscal">
@@ -163,31 +126,33 @@ export default function SefazStatus() {
     </div>
     {error && <p role="alert" className="erro">{error}</p>}
     {!status && !error && <p role="status" className="mensagem">Consultando Status SEFAZ…</p>}
-    {status && snapshot && agenda && <>
+    {status && resumo && <>
       <section className="painel-fiscal">
         <div className="sefaz-cabecalho">
-          <h2>Coleta de documentos</h2>
+          <h2>Atualização dos documentos</h2>
           <small>Atualizado em {date(status.consultadoEm)} · Brasília</small>
         </div>
         <dl className="sefaz-dados">
-          <div><dt>Banco de dados</dt><dd>{status.bancoDisponivel ? "Disponível" : "Indisponível"}</dd></div>
-          <div><dt>Coleta</dt><dd>{execution}</dd></div>
+          <div><dt>Situação</dt><dd>{resumo.emExecucao ? "Buscando documentos"
+            : resumo.processandoDocumentos ? "Há documentos aguardando processamento"
+            : resumo.proximaConsulta ? "Aguardando a próxima consulta"
+            : resumo.coletaAutomatica ? "Atualização automática ativada" : "Atualização automática desativada"}</dd></div>
+          <div><dt>Última atualização</dt><dd>{resumo.ultimaAtualizacao ? date(resumo.ultimaAtualizacao) : "Nenhuma registrada"}</dd></div>
+          {resumo.proximaConsulta && <div><dt>Próxima consulta prevista</dt><dd>{date(resumo.proximaConsulta)}</dd></div>}
+          {session.administrador && snapshot && <div><dt>Fila de recuperação</dt><dd>{snapshot.filaPendente} pendente(s)</dd></div>}
+        </dl>
+        {session.administrador && <Link href="/admin" className="acao">Abrir fila</Link>}
+      </section>
+      {session.administrador && snapshot && agenda && <details className="painel-fiscal resultado sefaz-diagnostico">
+        <summary>Diagnóstico da coleta</summary>
+        <dl className="sefaz-dados">
           <div><dt>Último NSU</dt><dd><code>{nsu(snapshot.ultNsu)}</code></dd></div>
           <div><dt>NSU máximo</dt><dd><code>{nsu(snapshot.maxNsu)}</code></dd></div>
-          <div><dt>Última gravação de resposta</dt><dd>{date(snapshot.ultimaGravacao)}</dd></div>
           <div><dt>Respostas pendentes</dt><dd>{snapshot.respostasPendentes}
             {snapshot.pendenteDesde && <small> · Mais antiga em {date(snapshot.pendenteDesde)}</small>}</dd></div>
           {!!snapshot.respostasRejeitadas && <div><dt>Respostas inválidas</dt><dd>{snapshot.respostasRejeitadas}</dd></div>}
-          <div><dt>Fila de recuperação</dt><dd>{snapshot.filaPendente} pendente(s)
-            {session.administrador && <> · <Link href="/admin">Abrir fila</Link></>}</dd></div>
         </dl>
-      </section>
-      <div className="sefaz-paineis">
-        <section className="painel-fiscal resultado integridade-painel">
-          <h2>Integridade da migração</h2>
-          <MigrationChart report={status.integridade} />
-        </section>
-        <section className="painel-fiscal resultado">
+        <section>
           <h2>Janela e agenda</h2>
           {agenda.diagnostico && <p className="erro">{agenda.diagnostico}</p>}
           <dl className="sefaz-dados">
@@ -204,21 +169,21 @@ export default function SefazStatus() {
             </>}
           </dl>
         </section>
-      </div>
-      <section className="painel-fiscal resultado">
-        <h2>Atividade recente</h2>
-        {snapshot.atividade.length === 0 ? <p className="muted">Nenhuma tentativa ou resposta registrada.</p>
-          : <div className="tabela-rolagem sefaz-atividade" tabIndex={0} role="region" aria-label="Atividade SEFAZ">
-            <table className="tabela">
-              <thead><tr><th scope="col">Data e hora</th><th scope="col">Consulta</th><th scope="col">NSU enviado</th>
-                <th scope="col">Resultado</th><th scope="col">Cursor</th><th scope="col">Documentos</th></tr></thead>
-              <tbody>{snapshot.atividade.map((entry, index) => <tr key={index}>
-                <td>{date(entry.em)}</td><td>{entry.recuperacao ? "consNSU" : "distNSU"}</td><td><code>{nsu(entry.nsu)}</code></td>
-                <td>{result(entry)}</td><td><code>{nsu(entry.cursor)}</code></td><td>{entry.documentos ?? "—"}</td>
-              </tr>)}</tbody>
-            </table>
-          </div>}
-      </section>
+        <section>
+          <h2>Atividade recente</h2>
+          {snapshot.atividade.length === 0 ? <p className="muted">Nenhuma tentativa ou resposta registrada.</p>
+            : <div className="tabela-rolagem sefaz-atividade" tabIndex={0} role="region" aria-label="Atividade SEFAZ">
+              <table className="tabela">
+                <thead><tr><th scope="col">Data e hora</th><th scope="col">Consulta</th><th scope="col">NSU enviado</th>
+                  <th scope="col">Resultado</th><th scope="col">Cursor</th><th scope="col">Documentos</th></tr></thead>
+                <tbody>{snapshot.atividade.map((entry, index) => <tr key={index}>
+                  <td>{date(entry.em)}</td><td>{entry.recuperacao ? "consNSU" : "distNSU"}</td><td><code>{nsu(entry.nsu)}</code></td>
+                  <td>{result(entry)}</td><td><code>{nsu(entry.cursor)}</code></td><td>{entry.documentos ?? "—"}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>}
+        </section>
+      </details>}
     </>}
   </section>;
 }

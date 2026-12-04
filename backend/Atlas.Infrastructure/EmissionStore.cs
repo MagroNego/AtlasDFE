@@ -174,11 +174,11 @@ public sealed class EmissionStore(string connection)
         string id = (string?)info?.Attribute("Id") ?? "";
         string key = id.StartsWith("NFe", StringComparison.Ordinal) ? id[3..] : "";
         if (key.Length != 44 || IdentificadorNota.Parse(key)?.Chave != key)
-            throw new InvalidDataException("Chave de NF-e modelo 55 inválida.");
+            throw new InvalidDataException("A chave da NF-e está inválida. Confira se o arquivo contém uma NF-e com chave de 44 dígitos.");
 
         var emit = info!.Element(Nfe + "emit");
         if (key[6..20] != cnpj || Value(emit, "CNPJ") != cnpj)
-            throw new InvalidDataException("O XML pertence a outro emitente.");
+            throw new InvalidDataException("O CNPJ do emitente no XML e na chave da nota precisa ser o mesmo CNPJ configurado no Atlas.");
         var ide = info.Element(Nfe + "ide");
         if (!int.TryParse(Value(ide, "nNF"), NumberStyles.None, CultureInfo.InvariantCulture, out int number)
             || !int.TryParse(Value(ide, "serie"), NumberStyles.None, CultureInfo.InvariantCulture, out int series)

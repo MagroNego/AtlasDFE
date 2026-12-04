@@ -184,6 +184,12 @@ details[open] > form { padding-top: 12px; }
 
 .selo { border-radius: 4px; display: inline-block; padding: 3px 7px; font-weight: 600; font-size: .8rem; }
 .selo-cancelado { color: var(--erro); background: var(--erro-fundo); }
+.resumo-manifestacao { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px; }
+.selo-manifestacao { color: var(--texto); background: var(--selecao); }
+.selo-manifestacao[data-codigo="210200"] { color: light-dark(#14532d, #adf0c4); background: light-dark(#dcfce7, #193b2b); }
+.selo-manifestacao:is([data-codigo="210220"], [data-codigo="210240"]) { color: var(--erro); background: var(--erro-fundo); }
+.manifestacao-contexto, .situacao-sem-cancelamento { color: var(--muted); font-size: .8rem; }
+.manifestacao-anterior { flex-basis: 100%; }
 
 .tabela-rolagem {
   overflow: auto;
@@ -273,7 +279,8 @@ button.acao-nota[aria-expanded="true"] { background: var(--painel); border-color
   :is(.tabela-consulta, .tabela-emissao) > tbody > tr:not(.linha-detalhe):is(:hover, :focus-within) { background: var(--superficie); }
   :is(.tabela-consulta, .tabela-emissao) > tbody > .linha-detalhe { display: block; background: var(--superficie); padding: 12px; }
   :is(.tabela-consulta, .tabela-emissao) > tbody > .linha-detalhe > td { display: block; padding: 0; }
-  .tabela-consulta .sem-marcacao { display: none; }
+  .tabela-consulta > tbody > .consulta-nota > .consulta-manifestacao { grid-column: 1 / -1; grid-row: 3; }
+  .tabela-consulta > tbody > .consulta-nota > .consulta-situacao { grid-column: 1 / -1; grid-row: 4; }
   .tabela tbody :is(.consulta-nota, .emissao-nota).aberta { background: var(--selecao); }
   .tabela tbody :is(.consulta-nota, .emissao-nota).aberta > * { background: transparent; }
   .consulta-chave { justify-content: space-between; }
@@ -308,6 +315,7 @@ button.acao-nota[aria-expanded="true"] { background: var(--painel); border-color
 .sefaz-dados dd { margin: 2px 0 0; }
 .sefaz-atividade { margin-top: 12px; }
 .sefaz-atividade :is(th, td) { white-space: nowrap; }
+.sefaz-dados + .acao, .sefaz-diagnostico > section { margin-block-start: 16px; }
 
 .downloads-badge {
   display: inline-block;
@@ -340,10 +348,6 @@ button.acao-nota[aria-expanded="true"] { background: var(--painel); border-color
 .integridade-linha .sqlite { background: var(--muted); }
 .integridade-linha .pg { background: var(--primaria); }
 .integridade-diferenca { grid-column: 2; color: var(--erro, #a22); }
-
-@media (min-width: 900px) {
-  .sefaz-paineis { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
-}
 
 /* Superfícies quentes e suaves no claro, paletas escuras com acentos próprios. */
 :root {
@@ -427,6 +431,7 @@ main { max-width: 1920px; padding-top: clamp(24px, 3vw, 44px); }
 .app-sidebar a {
   display: flex; align-items: center; gap: 6px; padding: 8px 10px; min-height: 36px; border-inline-start: 2px solid transparent;
   border-radius: 5px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: .87rem;
+  transition: background-color var(--transicao), color var(--transicao), border-color var(--transicao);
 }
 .app-sidebar a:focus-visible { outline-offset: -2px; }
 .app-sidebar a:hover, .app-sidebar a[aria-current] { color: var(--texto); background: var(--selecao); }

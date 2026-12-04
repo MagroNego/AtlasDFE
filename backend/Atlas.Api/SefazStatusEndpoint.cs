@@ -7,7 +7,7 @@ internal static class SefazStatusEndpoint
     public static void MapSefazStatus(this WebApplication app, string connection, string cnpj)
     {
         var store = new SefazStatusStore(connection);
-        app.MapGet("/api/sefaz/status", async (OperationalSettings operations, CancellationToken token) =>
+        app.MapGet("/api/sefaz/status", async (HttpContext http, OperationalSettings operations, CancellationToken token) =>
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(6));
@@ -16,24 +16,24 @@ internal static class SefazStatusEndpoint
                 var snapshot = await store.ReadAsync(cnpj, timeout.Token);
                 using var values = await operations.ReadAsync(timeout.Token);
                 var now = DateTimeOffset.UtcNow;
-                await using var db = new NpgsqlConnection(connection);
-                await db.OpenAsync(timeout.Token);
-                await using var command = new NpgsqlCommand("""
-                    SELECT jsonb_build_object('verificadoEm',verificado_em,'publicado',publicado,'medidas',medidas)::text
-                    FROM atlas_integridade_migracao WHERE cnpj=$1
-                    """, db);
-                command.Parameters.AddWithValue(cnpj);
-                var json = (string?)await command.ExecuteScalarAsync(timeout.Token);
-                var integridade = json is null ? (System.Text.Json.JsonElement?)null :
-                    System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(json);
-                return Results.Ok(new { integridade, bancoDisponivel = true, consultadoEm = now, snapshot,
-                    agenda = Schedule(values, snapshot, now) });
+                var agenda = Schedule(values, snapshot, now);
+                var resumo = new
+                {
+                    snapshot.EmExecucao,
+                    processandoDocumentos = snapshot.RespostasPendentes > 0,
+                    ultimaAtualizacao = snapshot.UltimaGravacao,
+                    coletaAutomatica = agenda.Habilitada,
+                    proximaConsulta = agenda.Proxima
+                };
+                if (http.User.IsInRole(Administration.Role))
+                    return Results.Ok(new { consultadoEm = now, resumo, snapshot, agenda });
+                return Results.Ok(new { consultadoEm = now, resumo });
             }
             catch (Exception error) when (error is NpgsqlException or TimeoutException
                 || (error is OperationCanceledException && !token.IsCancellationRequested))
             {
                 app.Logger.LogWarning("Falha ao consultar Status SEFAZ ({Type}).", error.GetType().Name);
-                return Results.Json(new { erro = "Não foi possível consultar o estado SEFAZ no PostgreSQL." },
+                return Results.Json(new { erro = "Não foi possível consultar a atualização dos documentos." },
                     statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         }).RequireAuthorization();

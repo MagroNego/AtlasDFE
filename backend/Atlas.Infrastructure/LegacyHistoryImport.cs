@@ -97,7 +97,7 @@ public static class LegacyHistoryImport
         {
             await write.RollbackAsync(cancellationToken);
             await MigrationIntegrity.RecordAsync(destination, null, cnpj, false, metrics, cancellationToken);
-            throw new InvalidDataException("A conferência encontrou diferenças. A migração foi revertida. Consulte o Status SEFAZ.");
+            throw new InvalidDataException("A conferência encontrou diferenças. A migração foi revertida. Confira a integridade na página Migração do banco.");
         }
         await MigrationIntegrity.RecordAsync(destination, write, cnpj, true, metrics, cancellationToken);
         await write.CommitAsync(cancellationToken);

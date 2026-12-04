@@ -52,7 +52,7 @@ Abra [localhost:3001](http://localhost:3001). O administrador inicial é criado 
 
 ## Importar uma cópia do histórico
 
-No Atlas, abra **Administração → Migração do banco**. Selecione uma cópia independente do SQLite ou SQLCipher de até 60 MiB, informe a senha se for criptografada e confirme com `MIGRAR`. Confira o resultado em **Status SEFAZ → Integridade da migração**. Para arquivos maiores, use o comando abaixo.
+No Atlas, abra **Administração → Migração do banco**. Selecione uma cópia independente do SQLite ou SQLCipher de até 60 MiB, informe a senha se for criptografada e confirme com `MIGRAR`. Confira o resultado em **Administração → Migração do banco → Integridade da migração**. Para arquivos maiores, use o comando abaixo.
 
 O importador usa o SDK .NET 10 definido em `global.json`. Execute na raiz do repositório, com o PostgreSQL do Compose em execução. Use o mesmo `ATLAS_CNPJ` da configuração do Compose.
 
@@ -168,7 +168,7 @@ A agenda tenta primeiro os NSUs de prioridade alta, depois os primeiros NSUs fal
 
 O comando `--importar-historico` abre o SQLite em leitura, executa `PRAGMA quick_check` e compara os dados normalizados com a cópia provisória no PostgreSQL. São conferidos os totais de notas, eventos, vínculos, itens e marcações, o conjunto de chaves da Consulta e da Emissão e os NSUs da origem quando disponíveis. A cópia só é publicada com a comparação aprovada. Se os valores divergem, a transação é revertida e a divergência fica registrada.
 
-Em **Status SEFAZ → Integridade da migração**, o gráfico mostra o resultado da última comparação concluída, com data e valores por base. É um retrato da cópia ensaiada. Valide também relatórios e documentos representativos antes de virar a produção.
+Em **Administração → Migração do banco → Integridade da migração**, o gráfico mostra o resultado da última comparação concluída, com data e valores por base. É um retrato da cópia ensaiada. Valide também relatórios e documentos representativos antes de virar a produção.
 
 ## Emissão, XML e Excel
 

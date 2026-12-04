@@ -2,6 +2,8 @@ using Atlas.Infrastructure;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Data.Sqlite;
+using Npgsql;
+using System.Text.Json;
 
 internal static class DatabaseMigrationEndpoint
 {
@@ -12,6 +14,18 @@ internal static class DatabaseMigrationEndpoint
     {
         var admin = app.MapGroup("/api/admin/migracao").RequireAuthorization(policy => policy.RequireRole(Administration.Role));
         admin.MapGet("", () => Results.Ok(new { cnpj, limiteMiB = MaxDatabase / 1024 / 1024 }));
+        admin.MapGet("/integridade", async (CancellationToken token) =>
+        {
+            await using var db = new NpgsqlConnection(connection);
+            await db.OpenAsync(token);
+            await using var command = new NpgsqlCommand("""
+                SELECT jsonb_build_object('verificadoEm',verificado_em,'publicado',publicado,'medidas',medidas)::text
+                FROM atlas_integridade_migracao WHERE cnpj=$1
+                """, db);
+            command.Parameters.AddWithValue(cnpj);
+            var json = (string?)await command.ExecuteScalarAsync(token);
+            return Results.Ok(new { integridade = json is null ? (JsonElement?)null : JsonSerializer.Deserialize<JsonElement>(json) });
+        });
         admin.MapPost("", async (HttpContext http, IAntiforgery csrf, CancellationToken token) =>
         {
             if (!await DownloadEndpoints.ValidCsrf(http, csrf)) return DownloadEndpoints.SessionError();

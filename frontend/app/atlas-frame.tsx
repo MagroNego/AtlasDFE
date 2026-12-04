@@ -132,8 +132,8 @@ export default function AtlasFrame({ children }: { children: ReactNode }) {
     principal.current?.focus({ preventScroll: true });
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const animation = conteudo.current?.animate?.(
-      [{ opacity: 0.88 }, { opacity: 1 }],
-      { duration: 140, easing: "ease-out" },
+      [{ opacity: 0.7, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }],
+      { duration: 165, easing: "ease-out" },
     );
     return () => animation?.cancel();
   }, [pathname]);

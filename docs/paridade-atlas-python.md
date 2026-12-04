@@ -22,7 +22,7 @@ A busca direta geral por CT-e e o envio de manifestação à SEFAZ não aparecer
 1. Conferir os filtros e o Excel da Consulta, por tela e por TXT, nas duas versões com uma cópia da mesma base.
 2. Conferir os relatórios de Emissão nas duas versões com a base operacional. Os formatos, filtros e quatro abas já foram recuperados e verificados com dados sintéticos.
 3. Conferir o Status e os Controles SEFAZ na instalação da empresa, com o certificado e o SMTP corporativos.
-4. Ensaiar a importação em um PostgreSQL de homologação e conferir **Status SEFAZ → Integridade da migração**. A comparação registra as contagens normalizadas, as chaves e os NSUs disponíveis.
+4. Ensaiar a importação em um PostgreSQL de homologação e conferir **Administração → Migração do banco → Integridade da migração**. A comparação registra as contagens normalizadas, as chaves e os NSUs disponíveis.
 5. Conferir os perfis, os lotes XML e o Aging com arquivos representativos da rotina.
 
 ## Código consultado

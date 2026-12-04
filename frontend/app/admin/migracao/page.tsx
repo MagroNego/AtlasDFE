@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAtlasSession } from "../../atlas-frame";
+import { MigrationChart, type Integrity } from "./integridade";
 
 export default function Migracao() {
   const { session, refreshSession } = useAtlasSession();
@@ -10,6 +10,9 @@ export default function Migracao() {
   const [file, setFile] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; text: string }>();
+  const [report, setReport] = useState<Integrity | null>();
+  const [reportError, setReportError] = useState(false);
+  const [reportVersion, setReportVersion] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -21,6 +24,20 @@ export default function Migracao() {
     });
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/api/admin/migracao/integridade", { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const resultado = await response.json();
+        if (!controller.signal.aborted) {
+          setReport(resultado.integridade);
+          setReportError(false);
+        }
+      }).catch(() => { if (!controller.signal.aborted) setReportError(true); });
+    return () => controller.abort();
+  }, [reportVersion]);
 
   async function migrate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -37,17 +54,20 @@ export default function Migracao() {
       const response = await fetch("/api/admin/migracao", { method: "POST", body, headers: { "X-CSRF-TOKEN": session.token } });
       if (response.status === 401) { await refreshSession(); return; }
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.erro ?? "Não foi possível concluir a migração. Confira o Status SEFAZ antes de tentar de novo.");
+      if (!response.ok) throw new Error(result.erro ?? "Não foi possível concluir a migração. Confira o resultado abaixo.");
       form.reset();
       setFile("");
       setNotice({ error: false, text: `${result.total} nota(s) publicadas após a conferência.` });
     } catch (error) {
       setNotice({ error: true, text: error instanceof Error ? error.message : "Não foi possível concluir a migração." });
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+      setReportVersion(version => version + 1);
+    }
   }
 
   return <section className="tela-fiscal">
-    <div className="titulo-fiscal"><h1>Migração do banco</h1><Link href="/status" className="acao">Ver integridade</Link></div>
+    <div className="titulo-fiscal"><h1>Migração do banco</h1></div>
     <section className="painel-fiscal">
       <h2>SQLite → PostgreSQL</h2>
       {config && <p>CNPJ do destino <strong>{config.cnpj}</strong></p>}
@@ -68,6 +88,12 @@ export default function Migracao() {
       </form>
       {busy && <p role="status">Mantenha esta página aberta até a conclusão.</p>}
       {notice && <p role={notice.error ? "alert" : "status"} className={notice.error ? "erro" : "mensagem"}>{notice.text}</p>}
+    </section>
+    <section className="painel-fiscal resultado integridade-painel">
+      <h2>Integridade da migração</h2>
+      {reportError ? <p role="alert" className="erro">Não foi possível carregar a conferência da migração.</p>
+        : report === undefined ? <p role="status">Carregando conferência…</p>
+        : <MigrationChart report={report} />}
     </section>
   </section>;
 }

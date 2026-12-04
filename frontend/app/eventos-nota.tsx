@@ -7,6 +7,42 @@ export type ResultadoConsulta = { importadoEm: string | null; notas: Nota[]; mai
 export type AcaoNota = "itens" | "eventos" | "cce" | "cte";
 export const rotulosAcoes: Record<AcaoNota, string> = { itens: "Itens", eventos: "Eventos", cce: "CC-e", cte: "CT-e" };
 
+const manifestacoes: Readonly<Record<string, string>> = {
+  "210200": "Confirmação da Operação",
+  "210210": "Ciência da Operação",
+  "210220": "Desconhecimento da Operação",
+  "210240": "Operação não Realizada",
+};
+
+function dataManifestacao(data: string) {
+  return data.trim()
+    .replace(/^(\d{2})\/(\d{2})\/(\d{4})/, "$3-$2-$1")
+    .replace(/^(\d{4}-\d{2}-\d{2})\s+(?=\d{2}:)/, "$1T");
+}
+
+function ordemManifestacao(data: string) {
+  const iso = dataManifestacao(data);
+  const instante = Date.parse(iso.length === 10 ? `${iso}T00:00:00-03:00`
+    : /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}-03:00`);
+  return Number.isFinite(instante) ? instante : Number.NEGATIVE_INFINITY;
+}
+
+export function ResumoManifestacoes({ eventos }: { eventos: Evento[] }) {
+  const [atual, anterior] = eventos
+    .filter(evento => Object.hasOwn(manifestacoes, evento.codigo))
+    .map(evento => ({ ...evento, instante: ordemManifestacao(evento.data) }))
+    .sort((a, b) => (b.instante - a.instante) || (Number(b.nsu) - Number(a.nsu)));
+
+  if (!atual) return <span className="manifestacao-contexto">Sem manifestação</span>;
+
+  const dia = dataManifestacao(atual.data).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return <div className="resumo-manifestacao">
+    <span className="selo selo-manifestacao" data-codigo={atual.codigo}>{manifestacoes[atual.codigo]}</span>
+    {dia && <time className="manifestacao-contexto" dateTime={dia[0]}>{dia[3]}/{dia[2]}/{dia[1]}</time>}
+    {anterior && <span className="manifestacao-contexto manifestacao-anterior">Anterior: {manifestacoes[anterior.codigo]}</span>}
+  </div>;
+}
+
 export function EventosNota({ detalhe, tipo = "eventos" }: { detalhe: DetalheNota; tipo?: Exclude<AcaoNota, "itens"> }) {
   const eventos = tipo === "cce" ? detalhe.eventos.filter(evento => evento.codigo === "110110") : detalhe.eventos;
   const { ctes } = detalhe;
