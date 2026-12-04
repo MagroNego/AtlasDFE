@@ -3,25 +3,8 @@
 import { useEffect, useState } from "react";
 import { useAtlasSession } from "../atlas-frame";
 
-type Estado = "na_fila" | "consultando" | "gerando" | "salvando" | "pronto" | "falhou" | "cancelado";
-type Download = {
-  id: string;
-  tipo: string;
-  nome: string | null;
-  estado: Estado;
-  criadoEm: string;
-  concluidoEm: string | null;
-  erro: string | null;
-  visto: boolean;
-};
+import { estadoDownload, tipoDownload, type Download } from "../estado-download";
 
-const estado: Record<Estado, string> = {
-  na_fila: "Na fila", consultando: "Consultando dados", gerando: "Gerando arquivo",
-  salvando: "Salvando arquivo", pronto: "Pronto", falhou: "Falhou", cancelado: "Cancelado",
-};
-const tipo: Record<string, string> = {
-  consulta: "Consulta de manifestações", lote: "Consulta por TXT", emissao: "Emissão", itens: "Itens da NF-e", importacao: "Importação XML",
-};
 const format = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
 
 export default function Downloads() {
@@ -95,12 +78,12 @@ export default function Downloads() {
       {entries?.length === 0 && <p>Nenhum pedido de download.</p>}
       {entries?.map(entry => <article className="nota download-item" key={entry.id}>
         <div>
-          <strong>{tipo[entry.tipo]}</strong>
+          <strong>{tipoDownload[entry.tipo]}</strong>
           {entry.nome && <p className="download-nome">{entry.nome}</p>}
           <small>{format.format(new Date(entry.criadoEm))}</small>
         </div>
         <div role="status">
-          {estado[entry.estado]}
+          {estadoDownload[entry.estado]}
           {entry.erro && <small className="download-nome">{entry.erro}</small>}
         </div>
         {entry.estado === "pronto" && <a className="acao" href={`/api/downloads/${entry.id}/arquivo`}>Baixar arquivo</a>}

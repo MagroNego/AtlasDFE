@@ -2,8 +2,8 @@
 
 import { SeletorArquivo } from "./seletor-arquivo";
 import { CampoData, periodoParam } from "./periodo";
-import Link from "next/link";
 import { ExportarArquivo } from "./exportar-arquivo";
+import { notificarDownload } from "./estado-download";
 import { Fragment, useState, type FormEvent } from "react";
 import { useAtlasSession } from "./atlas-frame";
 import { EventosNota, ResumoManifestacoes, rotulosAcoes, type AcaoNota, type ResultadoConsulta } from "./eventos-nota";
@@ -18,7 +18,6 @@ export default function Consulta() {
   const [erro, setErro] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [exportando, setExportando] = useState(false);
-  const [loteNaFila, setLoteNaFila] = useState(false);
   const [erroLote, setErroLote] = useState("");
   const [copia, setCopia] = useState<{ chave: string; sucesso: boolean }>();
 
@@ -70,7 +69,6 @@ export default function Consulta() {
     if (exportando) return;
     setExportando(true);
     setErroLote("");
-    setLoteNaFila(false);
     try {
       const resposta = await fetch("/api/consulta/lote/gerar", {
         method: "POST", headers: { "X-CSRF-TOKEN": session.token }, body: new FormData(evento.currentTarget),
@@ -83,7 +81,7 @@ export default function Consulta() {
         const falha = await resposta.json().catch(() => null);
         throw new Error(falha?.erro ?? "Não foi possível exportar o TXT.");
       }
-      setLoteNaFila(true);
+      await notificarDownload(resposta, "Consulta por TXT");
     } catch (erro) {
       setErroLote(erro instanceof Error ? erro.message : "Não foi possível exportar o TXT.");
     } finally {
@@ -257,10 +255,9 @@ export default function Consulta() {
         </label>
         <SeletorArquivo name="arquivo" accept=".txt,text/plain" titulo="Selecionar arquivo TXT"
           ajuda="Uma chave ou número por linha. Até 10.000 entradas e 2 MiB." disabled={exportando}
-          onSelect={() => { setLoteNaFila(false); setErroLote(""); }} />
+          onSelect={() => setErroLote("")} />
         <button className="secundario" disabled={exportando}>{exportando ? "Enviando pedido…" : "Gerar Excel"}</button>
       </div>
-      {loteNaFila && <p role="status">Pedido na fila. <Link href="/downloads">Ver Downloads</Link></p>}
       {erroLote && <p role="alert" className="erro">{erroLote}</p>}
     </form>}
   </section>;

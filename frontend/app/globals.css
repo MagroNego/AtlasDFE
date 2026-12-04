@@ -317,14 +317,59 @@ button.acao-nota[aria-expanded="true"] { background: var(--painel); border-color
 .sefaz-atividade :is(th, td) { white-space: nowrap; }
 .sefaz-dados + .acao, .sefaz-diagnostico > section { margin-block-start: 16px; }
 
-.downloads-badge {
-  display: inline-block;
-  margin-inline-start: 0.4em;
-  padding: 0 0.38em;
-  border-radius: 1em;
-  background: var(--primaria);
-  color: var(--sobre-primaria);
-  font-variant-numeric: tabular-nums;
+.notificacoes-download, .sino-download { position: relative; }
+.sino-download[aria-expanded="true"] { color: var(--primaria); border-color: var(--primaria); }
+.sino-download[data-processando="true"]::before {
+  content: ""; position: absolute; width: 28px; height: 28px; border-radius: 50%;
+  border: 1px solid transparent; border-top-color: var(--primaria); animation: sino-girar .8s linear infinite;
+}
+.sino-contador {
+  position: absolute; inset-block-start: -5px; inset-inline-end: -5px; display: grid; place-items: center;
+  min-width: 18px; height: 18px; padding-inline: 3px; border-radius: 999px; border: 2px solid var(--painel);
+  background: var(--primaria); color: var(--sobre-primaria); font-size: .67rem; line-height: 1;
+}
+.sino-painel, .sino-aviso {
+  position: absolute; z-index: 7; inset-inline-end: 0; top: calc(100% + 9px);
+  width: min(360px, calc(100vw - 2 * var(--espaco-pagina)));
+  background: var(--painel); border: 1px solid var(--linha); border-radius: 12px;
+  box-shadow: 0 12px 28px rgb(0 0 0 / 22%);
+  animation: atlas-aparecer 150ms ease-out;
+}
+.sino-aviso {
+  width: min(230px, calc(100vw - 2 * var(--espaco-pagina))); padding: 10px 13px;
+  display: grid; gap: 2px; pointer-events: none;
+}
+.sino-aviso span, .sino-pedido span { color: var(--muted); font-size: .8rem; }
+.sino-painel > header {
+  display: flex; justify-content: space-between; gap: 8px; align-items: baseline;
+  padding: 13px 14px; border-bottom: 1px solid var(--linha);
+}
+.sino-painel h2 { margin: 0; font-size: .96rem; }
+.sino-painel > p { margin: 12px 14px; }
+.sino-painel ul { list-style: none; padding: 0; margin: 0; max-height: min(52vh, 360px); overflow: auto; }
+.sino-painel li {
+  display: flex; align-items: center; gap: 9px; padding: 10px 14px;
+}
+.sino-painel li + li { border-top: 1px solid var(--linha); }
+.sino-painel .acao { min-height: 32px; padding: 4px 8px; }
+.sino-pedido { flex: 1; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.sino-pedido strong { font-size: .87rem; }
+.sino-estado {
+  flex: none; display: grid; place-items: center; width: 21px; height: 21px;
+  border-radius: 50%; border: 2px solid var(--linha); color: var(--primaria); line-height: 1;
+}
+.sino-estado:is([data-estado="consultando"], [data-estado="gerando"], [data-estado="salvando"]) {
+  border-top-color: var(--primaria); animation: sino-girar .8s linear infinite;
+}
+.sino-estado[data-estado="na_fila"] { border-style: dashed; color: var(--muted); }
+.sino-estado[data-estado="falhou"] { color: var(--erro); }
+@keyframes sino-girar { to { transform: rotate(360deg); } }
+@media (max-width: 640px) {
+  .notificacoes-download { position: static; }
+  .sino-painel, .sino-aviso { inset-inline-end: var(--espaco-pagina); }
+}
+@media (max-width: 360px) {
+  .topbar[data-autenticado="true"] .marca-atlas > strong { display: none; }
 }
 .download-item {
   display: grid;

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { MinhaConta } from "./minha-conta";
-import { DownloadsBadge } from "./downloads-badge";
+import { NotificacoesDownload } from "./notificacoes-download";
 import yorozuLight from "./identidade/yorozu-light.webp";
 import yorozuDark from "./identidade/yorozu-dark.webp";
 
@@ -233,6 +233,7 @@ export default function AtlasFrame({ children }: { children: ReactNode }) {
               if (menu) { menu.open = false; menu.querySelector("summary")?.focus(); }
             }}><span className="amostra-tema" data-swatch={value} aria-hidden="true" />{name}</button>)}</div>
         </details>
+        {session?.autenticado && session.podeExportar !== false && <NotificacoesDownload token={session.token} />}
         {session?.autenticado && <button type="button" className="secundario controle-icone" title="Minha conta"
           aria-label="Minha conta" aria-haspopup="dialog" onClick={() => setContaAberta(true)}>
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
@@ -259,7 +260,7 @@ export default function AtlasFrame({ children }: { children: ReactNode }) {
           {sections.filter(section => (!section.admin || session.administrador) && (!section.exportOnly || session.podeExportar !== false)).map(section => (
             <Link key={section.path} href={section.path} aria-current={(section.admin && adminPage) || (section.path === "/emissao" && pathname.startsWith("/emissao/")) ? "location" : pathname === section.path ? "page" : undefined}
               onClick={() => { if (menuAberto && pathname === section.path) fecharMenu(); else setMenuAberto(false); }}>
-              {section.label}{section.path === "/downloads" && <DownloadsBadge key={session.token} />}
+              {section.label}
             </Link>
           ))}
         </nav>
