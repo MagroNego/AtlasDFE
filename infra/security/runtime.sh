@@ -30,7 +30,9 @@ export Bootstrap__Password="Atlas!$(openssl rand -hex 20)"
 openssl rand -hex 32 > "$ATLAS_DB_PASSWORD_FILE"
 chmod 444 "$ATLAS_DB_PASSWORD_FILE"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$ATLAS_PRD_HOST" \
-  -addext "subjectAltName=DNS:$ATLAS_PRD_HOST" -keyout "$ATLAS_PRD_TLS_KEY" -out "$ATLAS_PRD_TLS_CERT" 2>/dev/null
+  -addext "subjectAltName=DNS:$ATLAS_PRD_HOST" \
+  -addext "basicConstraints=critical,CA:TRUE" \
+  -addext "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign" -keyout "$ATLAS_PRD_TLS_KEY" -out "$ATLAS_PRD_TLS_CERT" 2>/dev/null
 chmod 444 "$ATLAS_PRD_TLS_CERT"
 
 cat > "$tmp/isolation.yml" <<YAML
@@ -74,6 +76,7 @@ docker network inspect "${project}_default" --format '{{.Internal}}' | grep -qx 
 
 test_rc=0
 docker run --rm --network "${project}_default" --cap-drop ALL --security-opt no-new-privileges \
+  --add-host "$ATLAS_PRD_HOST:$ATLAS_PRD_PROXY_IP" \
   -v "$PWD/infra/security/contracts.py:/audit/contracts.py:ro" \
   -v "$PWD/tests/fixtures/nfe-emissao-ficticia.xml:/audit/nfe.xml:ro" \
   -v "$ATLAS_PRD_TLS_CERT:/audit/tls.crt:ro" \

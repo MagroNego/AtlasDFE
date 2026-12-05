@@ -14,9 +14,9 @@ RECOMMEND = {
 }
 
 
-def item(severity, title, location, line=None, version=None, fixed=None):
+def item(severity, title, location, line=None, version=None, fixed=None, commit=None):
     return {k: v for k, v in dict(severity=severity, title=title, location=location,
-                                  line=line, version=version, fixed=fixed).items() if v is not None}
+                                  line=line, version=version, fixed=fixed, commit=commit).items() if v is not None}
 
 
 def normalize(tool, code, path):
@@ -28,7 +28,7 @@ def normalize(tool, code, path):
     try:
         raw = json.loads(path.read_text())
         if tool == "gitleaks":
-            findings = [item("A triar", row["RuleID"], row["File"], row.get("StartLine")) for row in raw or []]
+            findings = [item("A triar", row["RuleID"], row["File"], row.get("StartLine"), commit=row.get("Commit")) for row in raw or []]
         elif tool == "semgrep":
             findings = [item(row["extra"].get("severity", "A triar"), row["check_id"],
                              row["path"].removeprefix("/src/"), row["start"]["line"]) for row in raw["results"]]
@@ -104,6 +104,8 @@ def report(directory):
             evidence = md(row["location"])
             if row.get("line"):
                 evidence += f':{row["line"]}'
+            if row.get("commit"):
+                evidence += f' · revisão {md(row["commit"][:12])}'
             if row.get("version"):
                 evidence += f' · atual {md(row["version"])}'
             if row.get("fixed"):
@@ -112,6 +114,9 @@ def report(directory):
         if len(findings) > 100:
             print(f"| {tool} | — | Outros {len(findings) - 100} alertas | Consulte o JSON filtrado. |")
     print("\n" + "\n".join(f"- **{tool}:** {value}" for tool, value in RECOMMEND.items()))
+    triage = Path(__file__).with_name("initial-triage.md")
+    if triage.is_file():
+        print("\n" + triage.read_text().strip())
     print("\nAs verificações cobrem os controles e as rotas listados. A auditoria não envolve produção, serviços fiscais externos, exploração ativa nem dados reais.")
 
 

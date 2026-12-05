@@ -52,13 +52,22 @@ def record(name, expected, actual, required=False):
 
 def run():
     anonymous, admin, owner, other, reader = [Client() for _ in range(5)]
+    for attempt in range(6):
+        try:
+            page_status, page_headers, _ = anonymous.call("/")
+            break
+        except (URLError, TimeoutError):
+            if attempt == 5:
+                raise
+            time.sleep(2)
+    record("Proxy HTTPS interno respondeu", 200, page_status, required=True)
     record("API administrativa sem sessão", 401, anonymous.call("/api/admin/contas")[0])
     record("Consulta NF-e sem sessão", 401, anonymous.call("/api/consulta?numero=" + NOTE)[0])
     status, headers, _ = admin.login(os.environ["Bootstrap__Email"], os.environ["Bootstrap__Password"])
     record("Login do administrador fictício", 204, status, required=True)
     cookie = next((v.lower() for v in headers.get_all("Set-Cookie", []) if v.startswith("Atlas.Session=")), "")
     record("Cookie de sessão Secure e HttpOnly", True, "secure" in cookie and "httponly" in cookie)
-    record("HSTS no proxy HTTPS", True, "max-age=" in anonymous.call("/")[1].get("Strict-Transport-Security", ""))
+    record("HSTS no proxy HTTPS", True, "max-age=" in page_headers.get("Strict-Transport-Security", ""))
 
     admin_token = admin.session()["token"]
     password = "Audit!" + secrets.token_hex(16)
@@ -127,8 +136,10 @@ try:
 except PrerequisiteError:
     pass
 except Exception as error:
+    cause = error.reason if isinstance(error, URLError) else error
+    detail = f" (verificação TLS {cause.verify_code})" if isinstance(cause, ssl.SSLCertVerificationError) else ""
     checks.append({"name": "Infraestrutura ou contrato da API", "expected": "resposta válida",
-                   "actual": type(error).__name__, "passed": False})
+                   "actual": type(cause).__name__ + detail, "passed": False})
 ok = bool(checks) and all(row["passed"] for row in checks)
 json.dump({"tool": "contracts", "status": "ok" if ok else "failed", "checks": checks}, sys.stdout, ensure_ascii=False)
 sys.exit(0 if ok else 1)
