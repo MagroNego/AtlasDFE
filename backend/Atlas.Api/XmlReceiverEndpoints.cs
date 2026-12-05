@@ -103,7 +103,7 @@ internal static class XmlReceiverEndpoints
             {
                 "recebido" => Results.Json(receipt, statusCode: 201),
                 "duplicado" => Results.Ok(receipt),
-                _ => Error("Já existe um XML diferente arquivado com essa chave.", 409),
+                _ => Error("Já existe um documento diferente com essa chave na Caixa XML ou na Emissão.", 409),
             };
         }
         catch (InvalidDataException error) { return Error(error.Message, 422); }

@@ -35,21 +35,30 @@ public sealed class EmissionReports(string connection)
     }
 
     public async Task<EmissionReport[]> WorkbookAsync(string cnpj, string query, DateOnly? start, DateOnly? end,
-        string status, string item, CancellationToken token)
+        string status, string item, CancellationToken token, string kind = "notas")
     {
         await using var db = new NpgsqlConnection(connection);
         await db.OpenAsync(token);
         await using var tx = await db.BeginTransactionAsync(IsolationLevel.RepeatableRead, token);
-        var reports = new List<EmissionReport>();
-        foreach (string kind in new[] { "notas", "itens", "retencoes" })
+        var selected = await ReadAsync(db, tx, cnpj, kind, query, start, end, status, item, "", 0, MaxRows + 1, token);
+        EnsureLimit(selected);
+        var keys = selected.Linhas.Select(row => (string)row["Chave Acesso"]).Distinct().ToArray();
+        if (keys.Length == 0)
+            return [new(NoteColumns, []), new(ItemColumns, []), new(RetentionColumns, []), new(SummaryColumns, [])];
+
+        // O relatório consultado define as NF-e. As outras abas mostram seus desdobramentos.
+        async Task<EmissionReport> Related(string sheet, string itemFilter = "")
         {
-            var report = await ReadAsync(db, tx, cnpj, kind, query, start, end, status, item, "", 0, MaxRows + 1, token);
+            if (sheet == kind) return selected;
+            var report = await ReadAsync(db, tx, cnpj, sheet, "", null, null, "", itemFilter, "", 0, MaxRows + 1, token, keys);
             EnsureLimit(report);
-            reports.Add(report);
+            return report;
         }
-        reports.Add(Summary(reports[1]));
+        var notes = await Related("notas");
+        var items = await Related("itens", item);
+        var retentions = await Related("retencoes");
         await tx.CommitAsync(token);
-        return reports.ToArray();
+        return [notes, items, retentions, Summary(items)];
     }
 
     public static void EnsureLimit(EmissionReport report)
@@ -87,7 +96,7 @@ public sealed class EmissionReports(string connection)
 
     private static async Task<EmissionReport> ReadAsync(NpgsqlConnection db, NpgsqlTransaction? tx,
         string cnpj, string kind, string query, DateOnly? start, DateOnly? end, string status, string item,
-        string key, int skip, int limit, CancellationToken token)
+        string key, int skip, int limit, CancellationToken token, string[]? keys = null)
     {
         if (kind is not ("notas" or "itens" or "retencoes"))
             throw new InvalidDataException("Relatório de emissão inválido.");
@@ -116,6 +125,7 @@ public sealed class EmissionReports(string connection)
                 AND ($5='' OR (coalesce((n.detalhe->>'cancelada')::boolean,false) OR coalesce(m.cancelada,false))=($5='cancelada'))
                 AND ($6='' OR {itemFilter}) AND ($7='' OR e.chave=$7)
                 AND ($10<>'retencoes' OR e.pis_retido>0 OR e.cofins_retido>0)
+                AND ($11 IS NULL OR e.chave=ANY($11))
             ORDER BY e.emissao DESC,e.chave,i.ordem LIMIT $8 OFFSET $9
             """, db, tx);
         command.Parameters.AddWithValue(cnpj);
@@ -128,6 +138,7 @@ public sealed class EmissionReports(string connection)
         command.Parameters.AddWithValue(limit);
         command.Parameters.AddWithValue(skip);
         command.Parameters.AddWithValue(kind);
+        command.Parameters.AddWithValue(NpgsqlDbType.Array | NpgsqlDbType.Text, (object?)keys ?? DBNull.Value);
         var result = new EmissionReport(kind == "notas" ? NoteColumns : kind == "itens" ? ItemColumns : RetentionColumns, []);
         await using var reader = await command.ExecuteReaderAsync(token);
         while (await reader.ReadAsync(token))

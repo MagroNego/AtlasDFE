@@ -3,40 +3,38 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { downloadSolicitado, estadoDownload, tipoDownload, type Download, type PedidoDownload } from "./estado-download";
+import { downloadNovo, recentes, useFilaDownload } from "./fila-download";
 
-function recentes(arquivos: Download[]) {
-  return [...arquivos.filter(item => !item.concluidoEm), ...arquivos.filter(item => item.concluidoEm)].slice(0, 6);
-}
-
-function downloadNovo(item: Download) {
-  return !item.visto && (item.estado === "pronto" || item.estado === "falhou");
-}
-
-export function NotificacoesDownload({ token }: { token: string }) {
+export function NotificacoesDownload() {
   const raiz = useRef<HTMLDivElement>(null);
   const sino = useRef<HTMLButtonElement>(null);
-  const [aberto, setAberto] = useState(false);
-  const [arquivos, setArquivos] = useState<Download[]>();
-  const [erro, setErro] = useState(false);
+  const anteriores = useRef<Download[] | undefined>(undefined);
+  const { arquivos, erro, painelAberto: aberto, setPainelAberto: setAberto } = useFilaDownload();
   const [pedidos, setPedidos] = useState<PedidoDownload[]>([]);
-  const [aviso, setAviso] = useState<PedidoDownload>();
-  const [revisao, setRevisao] = useState(0);
+  const [aviso, setAviso] = useState<{ titulo: string; rotulo: string }>();
 
   useEffect(() => {
     function solicitar(evento: Event) {
       const pedido = (evento as CustomEvent<PedidoDownload>).detail;
       setPedidos(anteriores => [pedido, ...anteriores].slice(0, 25));
-      setAviso(pedido);
-      setRevisao(valor => valor + 1);
+      setAviso({ titulo: "Arquivo na fila", rotulo: pedido.rotulo });
     }
-    const atualizar = () => setRevisao(valor => valor + 1);
     window.addEventListener(downloadSolicitado, solicitar);
-    window.addEventListener("atlas-downloads-vistos", atualizar);
-    return () => {
-      window.removeEventListener(downloadSolicitado, solicitar);
-      window.removeEventListener("atlas-downloads-vistos", atualizar);
-    };
+    return () => window.removeEventListener(downloadSolicitado, solicitar);
   }, []);
+
+  useEffect(() => {
+    const pendentes = anteriores.current?.filter(item => !item.concluidoEm);
+    anteriores.current = arquivos;
+    if (aberto || !pendentes?.length) return;
+    const finalizado = arquivos?.find(item => downloadNovo(item) && pendentes.some(pendente => pendente.id === item.id));
+    if (finalizado) {
+      setAviso({
+        titulo: finalizado.estado === "pronto" ? "Pronto para baixar" : "Falha no download",
+        rotulo: tipoDownload[finalizado.tipo] ?? "Arquivo",
+      });
+    }
+  }, [aberto, arquivos]);
 
   useEffect(() => {
     if (!aviso) return;
@@ -51,44 +49,7 @@ export function NotificacoesDownload({ token }: { token: string }) {
     };
     document.addEventListener("pointerdown", fecharFora);
     return () => document.removeEventListener("pointerdown", fecharFora);
-  }, [aberto]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    let timer: ReturnType<typeof setTimeout>;
-    async function atualizar() {
-      let intervalo = aberto ? 2500 : 10_000;
-      try {
-        const resposta = await fetch("/api/downloads", { cache: "no-store", signal });
-        if (!resposta.ok) throw new Error();
-        const lista: Download[] = await resposta.json();
-        if (signal.aborted) return;
-        setArquivos(lista);
-        setErro(false);
-        if (lista.some(item => !item.concluidoEm)) intervalo = 2500;
-        const vistas = aberto ? recentes(lista).filter(downloadNovo).map(item => item.id) : [];
-        if (vistas.length) {
-          const confirmacao = await fetch("/api/downloads/vistas", {
-            method: "POST", signal, headers: { "Content-Type": "application/json", "X-CSRF-TOKEN": token },
-            body: JSON.stringify(vistas),
-          });
-          if (confirmacao.ok && !signal.aborted) {
-            setArquivos(lista.map(item => vistas.includes(item.id) ? { ...item, visto: true } : item));
-          }
-        }
-      } catch {
-        if (!signal.aborted) setErro(true);
-      } finally {
-        if (!signal.aborted) timer = setTimeout(atualizar, intervalo);
-      }
-    }
-    void atualizar();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [aberto, revisao, token]);
+  }, [aberto, setAberto]);
 
   const pendentes = arquivos?.filter(item => !item.concluidoEm).length ?? 0;
   const processando = arquivos?.some(item => !item.concluidoEm && item.estado !== "na_fila");
@@ -106,7 +67,7 @@ export function NotificacoesDownload({ token }: { token: string }) {
       data-processando={processando || undefined}
       aria-label={total ? `Notificações de downloads (${total})` : "Notificações de downloads"}
       aria-expanded={aberto} aria-controls={aberto ? "painel-notificacoes-download" : undefined}
-      onClick={() => { setAberto(valor => !valor); setAviso(undefined); }}>
+      onClick={() => { setAberto(!aberto); setAviso(undefined); }}>
       <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.6"
         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M18 8a6 6 0 0 0-12 0c0 6-2.5 6-2.5 8h17c0-2-2.5-2-2.5-8M10 20a2 2 0 0 0 4 0" />
@@ -114,7 +75,7 @@ export function NotificacoesDownload({ token }: { token: string }) {
       {total > 0 && <span className="sino-contador" aria-hidden="true">{total}</span>}
     </button>
     <div role="status" aria-atomic="true" className={aviso && !aberto ? "sino-aviso" : "sr-only"}>
-      {aviso && <><strong>Arquivo na fila</strong><span>{aviso.rotulo}</span></>}
+      {aviso && <><strong>{aviso.titulo}</strong><span>{aviso.rotulo}</span></>}
     </div>
     {aberto && <section className="sino-painel" id="painel-notificacoes-download" aria-labelledby="titulo-notificacoes-download">
       <header>

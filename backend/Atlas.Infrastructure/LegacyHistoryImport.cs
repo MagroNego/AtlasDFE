@@ -31,9 +31,6 @@ public static class LegacyHistoryImport
             SELECT pg_advisory_xact_lock(718322, hashtext(@cnpj));
             SELECT pg_advisory_xact_lock(718320, hashtext(@cnpj));
             SELECT pg_advisory_xact_lock(718321, hashtext(@cnpj));
-            DELETE FROM consulta_notas WHERE cnpj=@cnpj
-            AND NOT EXISTS (SELECT 1 FROM sefaz_tentativas WHERE cnpj=@cnpj AND NOT legada)
-            AND NOT EXISTS (SELECT 1 FROM sefaz_respostas WHERE cnpj=@cnpj AND cstat IS NOT NULL);
             """, destination, write);
         prepare.Parameters.AddWithValue("cnpj", cnpj);
         await prepare.ExecuteNonQueryAsync(cancellationToken);
@@ -47,6 +44,18 @@ public static class LegacyHistoryImport
             if ((bool?)await active.ExecuteScalarAsync(cancellationToken) == true)
                 throw new InvalidDataException("Importe o histórico antes de ativar a sincronização C# deste CNPJ.");
         }
+        prepare.CommandText = """
+            SELECT EXISTS (
+                SELECT 1 FROM atlas_importacao_xml i WHERE i.cnpj=@cnpj
+                  AND (i.resultado->'Cancelamentos' > '0'::jsonb OR i.resultado->'Cce' > '0'::jsonb)
+                  AND i.criado_em > coalesce(
+                      (SELECT importado_em FROM consulta_importacoes WHERE cnpj=@cnpj), '-infinity')
+            )
+            """;
+        if ((bool?)await prepare.ExecuteScalarAsync(cancellationToken) == true)
+            throw new InvalidDataException("Esta base já recebeu cancelamentos ou cartas de correção por XML. A migração substituiria esses eventos. Use uma instalação de migração separada para conferir as duas cópias.");
+        prepare.CommandText = "DELETE FROM consulta_notas WHERE cnpj=@cnpj";
+        await prepare.ExecuteNonQueryAsync(cancellationToken);
 
         var history = new LegacyHistory(read, cnpj);
 

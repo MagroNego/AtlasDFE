@@ -24,12 +24,16 @@ internal static class EmissionReportEndpoints
                 linhas = report.Linhas.Take(100), notas = Array.Empty<object>(), mais = report.Linhas.Count > 100 });
         });
 
-        group.MapGet("/excel", ([AsParameters] Filters filters, CancellationToken token) => ExportAsync(connection, cnpj, filters, "", false, token)).RequireAuthorization(Administration.Export);
-        group.MapGet("/csv", ([AsParameters] Filters filters, CancellationToken token) => ExportAsync(connection, cnpj, filters, "", true, token)).RequireAuthorization(Administration.Export);
+        group.MapGet("/excel", ([AsParameters] Filters filters, CancellationToken token) => ExportAsync(connection, cnpj, filters, "", false, token))
+            .RequireAuthorization(Administration.Export).RequireRateLimiting("exportacao-direta");
+        group.MapGet("/csv", ([AsParameters] Filters filters, CancellationToken token) => ExportAsync(connection, cnpj, filters, "", true, token))
+            .RequireAuthorization(Administration.Export).RequireRateLimiting("exportacao-direta");
         group.MapGet("/{chave}/itens/excel", (string chave, [AsParameters] Filters filters, CancellationToken token) =>
-            ExportAsync(connection, cnpj, filters with { Tipo = "itens" }, chave, false, token)).RequireAuthorization(Administration.Export);
+            ExportAsync(connection, cnpj, filters with { Tipo = "itens" }, chave, false, token))
+            .RequireAuthorization(Administration.Export).RequireRateLimiting("exportacao-direta");
         group.MapGet("/{chave}/itens/csv", (string chave, [AsParameters] Filters filters, CancellationToken token) =>
-            ExportAsync(connection, cnpj, filters with { Tipo = "itens" }, chave, true, token)).RequireAuthorization(Administration.Export);
+            ExportAsync(connection, cnpj, filters with { Tipo = "itens" }, chave, true, token))
+            .RequireAuthorization(Administration.Export).RequireRateLimiting("exportacao-direta");
 
         foreach (bool csv in new[] { false, true })
         {
@@ -78,7 +82,7 @@ internal static class EmissionReportEndpoints
                 return FiscalEndpoints.DownloadExcel(book, filename);
             }
             var reports = await store.WorkbookAsync(cnpj, f.Busca?.Trim() ?? "", f.Inicio, f.Fim,
-                f.Situacao ?? "", f.Item?.Trim() ?? "", token);
+                f.Situacao ?? "", f.Item?.Trim() ?? "", token, f.Tipo ?? "notas");
             if (progress is not null) await progress("gerando", token);
             using var workbook = new XLWorkbook();
             string[] titles = ["Notas", "Itens", "Retencoes", "Resumo"];

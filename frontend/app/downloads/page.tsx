@@ -1,53 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useAtlasSession } from "../atlas-frame";
 
-import { estadoDownload, tipoDownload, type Download } from "../estado-download";
+import { useFilaDownload } from "../fila-download";
+import { estadoDownload, tipoDownload } from "../estado-download";
 
 const format = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
 
 export default function Downloads() {
   const { session, refreshSession } = useAtlasSession();
-  const [entries, setEntries] = useState<Download[]>();
-  const [error, setError] = useState("");
+  const { arquivos: entries, erro: error, recarregar } = useFilaDownload();
   const [cancelError, setCancelError] = useState("");
   const [canceling, setCanceling] = useState("");
-  const [refresh, setRefresh] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function load() {
-      try {
-        const response = await fetch("/api/downloads", { cache: "no-store", signal: controller.signal });
-        if (response.status === 401) { await refreshSession(); return; }
-        if (!response.ok) throw new Error();
-        const results: Download[] = await response.json();
-        if (controller.signal.aborted) return;
-        setEntries(results);
-        setError("");
-        const visible = results.filter(entry => entry.concluidoEm && !entry.visto && entry.estado !== "cancelado");
-        if (visible.length) {
-          const acknowledge = await fetch("/api/downloads/vistas", {
-            method: "POST", signal: controller.signal,
-            headers: { "Content-Type": "application/json", "X-CSRF-TOKEN": session.token },
-            body: JSON.stringify(visible.map(entry => entry.id)),
-          });
-          if (acknowledge.ok) window.dispatchEvent(new Event("atlas-downloads-vistos"));
-        }
-      } catch {
-        if (!controller.signal.aborted) setError("Não foi possível atualizar os downloads.");
-      } finally {
-        if (!controller.signal.aborted) timer = setTimeout(load, 2500);
-      }
-    }
-    void load();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [refresh, refreshSession, session.token]);
 
   async function cancel(id: string) {
     setCanceling(id);
@@ -64,7 +29,7 @@ export default function Downloads() {
     } catch { setCancelError("Não foi possível cancelar o pedido."); }
     finally {
       setCanceling("");
-      setRefresh(previous => previous + 1);
+      recarregar();
     }
   }
 
@@ -72,7 +37,7 @@ export default function Downloads() {
     <div className="titulo-fiscal"><h1>Downloads</h1></div>
     <section className="painel-fiscal">
       <p className="muted">Até 20 pedidos concluídos ficam disponíveis por até 7 dias.</p>
-      {error && <p role="alert" className="erro">{error}</p>}
+      {error && <p role="alert" className="erro">Não foi possível atualizar os downloads.</p>}
       {cancelError && <p role="alert" className="erro">{cancelError}</p>}
       {!entries && !error && <p role="status">Carregando downloads…</p>}
       {entries?.length === 0 && <p>Nenhum pedido de download.</p>}

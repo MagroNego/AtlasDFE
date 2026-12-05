@@ -22,18 +22,20 @@ internal static class ConsultaEndpoints
     internal static void MapConsulta(this WebApplication app, string connection, string cnpj)
     {
         var group = app.MapGroup("/api/consulta").RequireAuthorization();
-        group.MapGet("", async ([AsParameters] Filtros filtros, int? pagina, AtlasDbContext banco, CancellationToken token) =>
+        group.MapGet("", async ([AsParameters] Filtros filtros, int? pagina, string? apos, AtlasDbContext banco, CancellationToken token) =>
         {
-            if (pagina is < 1 or > 10000 || !TryResolve(filtros, out var filter))
+            if (pagina is < 1 or > 10000 || !TryResolve(filtros, out var filter)
+                || apos is not null && (IdentificadorNota.Parse(apos)?.Chave != apos || apos[6..20] != cnpj))
                 return Results.BadRequest(new { erro = "Confira o número, a chave e os filtros informados." });
 
-            var notes = await ReadAsync(connection, cnpj, filter, (pagina.GetValueOrDefault(1) - 1) * PageSize, PageSize + 1, token);
+            int skip = apos is null ? (pagina.GetValueOrDefault(1) - 1) * PageSize : 0;
+            var notes = await ReadAsync(connection, cnpj, filter, skip, PageSize + 1, token, after: apos);
             var importedAt = await banco.Importacoes.Where(row => row.Cnpj == cnpj).Select(row => (DateTime?)row.ImportadoEm).SingleOrDefaultAsync(token);
             return Results.Ok(new { importadoEm = importedAt, notas = notes.Take(PageSize), mais = notes.Count > PageSize });
         });
 
         group.MapGet("/excel", ([AsParameters] Filtros filtros, CancellationToken token) =>
-            ExportAsync(connection, cnpj, filtros, token)).RequireAuthorization(Administration.Export);
+            ExportAsync(connection, cnpj, filtros, token)).RequireAuthorization(Administration.Export).RequireRateLimiting("exportacao-direta");
 
         group.MapPost("/excel", async ([AsParameters] Filtros filtros, HttpContext http, IAntiforgery csrf,
             DownloadQueue queue, CancellationToken token) =>
@@ -45,7 +47,7 @@ internal static class ConsultaEndpoints
         }).RequireAuthorization(Administration.Export);
 
         group.MapPost("/lote", (HttpContext http, IAntiforgery csrf, DownloadQueue queue, CancellationToken token) =>
-            Batch(http, csrf, queue, false, token)).RequireAuthorization(Administration.Export);
+            Batch(http, csrf, queue, false, token)).RequireAuthorization(Administration.Export).RequireRateLimiting("exportacao-direta");
         group.MapPost("/lote/gerar", (HttpContext http, IAntiforgery csrf, DownloadQueue queue, CancellationToken token) =>
             Batch(http, csrf, queue, true, token)).RequireAuthorization(Administration.Export);
 
@@ -167,7 +169,7 @@ internal static class ConsultaEndpoints
     }
 
     private static async Task<List<Nota>> ReadAsync(string connection, string cnpj, Resolved filter, int skip, int limit,
-        CancellationToken token, bool includeEmission = false)
+        CancellationToken token, bool includeEmission = false, string? after = null)
     {
         await using var db = new NpgsqlConnection(connection);
         await db.OpenAsync(token);
@@ -184,6 +186,7 @@ internal static class ConsultaEndpoints
             WITH notas AS (
                 SELECT chave, numero, serie, detalhe FROM consulta_notas
                 WHERE cnpj=@cnpj AND substring(chave,7,14)=@cnpj
+                  AND (@apos IS NULL OR chave>@apos)
                   AND (@chaves IS NULL OR chave=ANY(@chaves))
                   AND (@numeros IS NULL OR numero=ANY(@numeros))
                 {{emissionSource}}
@@ -226,6 +229,7 @@ internal static class ConsultaEndpoints
         command.Parameters.AddWithValue("cnpj", cnpj);
         command.Parameters.AddWithValue("limite", limit);
         command.Parameters.AddWithValue("pular", skip);
+        command.Parameters.AddWithValue("apos", NpgsqlDbType.Varchar, (object?)after ?? DBNull.Value);
         command.Parameters.AddWithValue("chaves", NpgsqlDbType.Array | NpgsqlDbType.Text, (object?)filter.Chaves ?? DBNull.Value);
         command.Parameters.AddWithValue("numeros", NpgsqlDbType.Array | NpgsqlDbType.Integer, (object?)filter.Numeros ?? DBNull.Value);
         command.Parameters.AddWithValue("inicio", NpgsqlDbType.Text, (object?)filter.Inicio?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? DBNull.Value);

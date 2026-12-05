@@ -35,7 +35,7 @@ internal static class ProfileEndpoints
             await Administration.AuditAsync(db, cnpj, email!, "conta.solicitar", email!, token);
             await tx.CommitAsync(token);
             return Results.NoContent();
-        }).AllowAnonymous().RequireRateLimiting("login");
+        }).AllowAnonymous().RequireRateLimiting("cadastro");
 
         app.MapGet("/api/perfil", async (HttpContext http, UserManager<IdentityUser> users) =>
         {

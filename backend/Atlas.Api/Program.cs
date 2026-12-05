@@ -103,6 +103,7 @@ builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.AddConcurrencyLimiter("receptor-xml", limit => limit.PermitLimit = 8);
+    options.AddConcurrencyLimiter("exportacao-direta", limit => limit.PermitLimit = 1);
     options.AddFixedWindowLimiter("sincronizar-web", limit =>
     {
         limit.PermitLimit = 3;
@@ -121,6 +122,11 @@ builder.Services.AddRateLimiter(options =>
     options.AddFixedWindowLimiter("login", limit =>
     {
         limit.PermitLimit = 20;
+        limit.Window = TimeSpan.FromMinutes(1);
+    });
+    options.AddFixedWindowLimiter("cadastro", limit =>
+    {
+        limit.PermitLimit = 10;
         limit.Window = TimeSpan.FromMinutes(1);
     });
 });

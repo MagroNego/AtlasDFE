@@ -14,23 +14,24 @@ export default function Consulta() {
   const [detalhe, setDetalhe] = useState<{ chave: string; tipo: AcaoNota; itens?: ItemNota[] }>();
   const [termo, setTermo] = useState("");
   const [pagina, setPagina] = useState(1);
+  const [cursores, setCursores] = useState<(string | undefined)[]>([]);
   const [resultado, setResultado] = useState<ResultadoConsulta>();
   const [erro, setErro] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const [buscando, setBuscando] = useState(false);
   const [exportando, setExportando] = useState(false);
   const [erroLote, setErroLote] = useState("");
   const [copia, setCopia] = useState<{ chave: string; sucesso: boolean }>();
 
-  async function consultar(valor: string, paginaAlvo: number) {
+  async function consultar(valor: string, paginaAlvo: number, apos?: string) {
     if (ocupado) return;
     setOcupado(true);
-    setDetalhe(undefined);
-    setCopia(undefined);
+    setBuscando(true);
     setErro("");
-    if (paginaAlvo === 1) setResultado(undefined);
     try {
       const parametros = new URLSearchParams(valor);
       parametros.set("pagina", String(paginaAlvo));
+      if (apos) parametros.set("apos", apos);
       const resposta = await fetch(`/api/consulta?${parametros}`);
       if (resposta.status === 401) {
         setResultado(undefined);
@@ -44,12 +45,16 @@ export default function Consulta() {
       }
       if (!resposta.ok) throw new Error();
       setResultado(await resposta.json());
+      setDetalhe(undefined);
+      setCopia(undefined);
       setPagina(paginaAlvo);
+      setCursores(anteriores => [...anteriores.slice(0, paginaAlvo - 1), apos]);
       setTermo(valor);
     } catch {
       setErro("A Consulta está indisponível. Tente novamente.");
     } finally {
       setOcupado(false);
+      setBuscando(false);
     }
   }
 
@@ -90,6 +95,7 @@ export default function Consulta() {
   }
 
   function limpar() {
+    setCursores([]);
     setResultado(undefined);
     setDetalhe(undefined);
     setCopia(undefined);
@@ -172,7 +178,8 @@ export default function Consulta() {
     {erro && <p role="alert" className="erro">{erro}</p>}
     {ocupado && <p className="sr-only" role="status">Consultando documentos…</p>}
     {resultado && <div className="resultado painel-fiscal" aria-busy={ocupado}>
-      {resultado.notas.length > 0 && <div className="resultado-barra">
+      {buscando && <p className="muted">Atualizando. Resultados da consulta anterior abaixo.</p>}
+      {!buscando && resultado.notas.length > 0 && <div className="resultado-barra">
         <ExportarArquivo key={termo} href={`/api/consulta/excel?${termo}`}>Exportar Excel</ExportarArquivo>
       </div>}
       {!resultado.notas.length ? <p className="mensagem" role="status">Nenhuma NF-e localizada nesta cópia.</p>
@@ -182,7 +189,7 @@ export default function Consulta() {
               <th scope="col" role="columnheader">Ações</th>
               <th scope="col" role="columnheader">NF-e</th>
               <th scope="col" role="columnheader">Chave de acesso</th>
-              <th scope="col" role="columnheader">Última manifestação</th>
+              <th scope="col" role="columnheader">Última manifestação registrada</th>
               <th scope="col" role="columnheader">Situação da NF-e</th>
               <th scope="col" role="columnheader">Situação do CT-e</th>
             </tr></thead>
@@ -252,10 +259,10 @@ export default function Consulta() {
         </div>}
       {(pagina > 1 || resultado.mais) && <nav className="paginacao" aria-label="Páginas de resultados">
         <button className="secundario" disabled={ocupado || pagina === 1}
-          onClick={() => void consultar(termo, pagina - 1)}>Anterior</button>
+          onClick={() => void consultar(termo, pagina - 1, cursores[pagina - 2])}>Anterior</button>
         <span>Página {pagina}</span>
         <button className="secundario" disabled={ocupado || !resultado.mais}
-          onClick={() => void consultar(termo, pagina + 1)}>Próxima</button>
+          onClick={() => void consultar(termo, pagina + 1, resultado.notas.at(-1)?.chave)}>Próxima</button>
       </nav>}
     </div>}
     {session.podeExportar !== false && <form className="filtros-fiscais painel-fiscal consulta-lote" onSubmit={exportarLote}>

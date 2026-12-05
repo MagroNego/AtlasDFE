@@ -277,6 +277,23 @@ public sealed class EmissionStore(string connection)
         return inserted;
     }
 
+    internal static async Task<bool> MatchesAsync(NpgsqlTransaction tx, string cnpj, EmissionNote note,
+        CancellationToken token)
+    {
+        // O mesmo conteúdo pode chegar como NFe ou nfeProc, com hashes diferentes.
+        await using var command = new NpgsqlCommand("""
+            SELECT hash=$3 OR (emissao=$4 AND emitente=$5 AND destinatario=$6 AND valor=$7
+                AND itens=$8 AND pis_retido=$9 AND cofins_retido=$10)
+            FROM emissao_notas WHERE cnpj=$1 AND chave=$2
+            """, tx.Connection, tx);
+        foreach (var value in new object[] { cnpj, note.Chave, note.Hash, note.Emissao, note.Emitente, note.Destinatario, note.Valor })
+            command.Parameters.AddWithValue(value);
+        command.Parameters.AddWithValue(NpgsqlDbType.Jsonb, note.Itens.GetRawText());
+        command.Parameters.AddWithValue(note.PisRetido);
+        command.Parameters.AddWithValue(note.CofinsRetido);
+        return (bool?)await command.ExecuteScalarAsync(token) == true;
+    }
+
     public async Task<List<EmissionRow>> ListAsync(string cnpj, string query, DateOnly? start, DateOnly? end,
         string status, int skip, int limit, CancellationToken token, string itemQuery = "")
     {
