@@ -65,7 +65,9 @@ def run():
     record("Login do administrador fictício", 204, status, required=True)
     cookie = next((v.lower() for v in headers.get_all("Set-Cookie", []) if v.startswith("Atlas.Session=")), "")
     record("Cookie de sessão HttpOnly", True, "httponly" in cookie)
-    record("Resposta da API de sessão não pode ser armazenada em cache", "no-store", page_headers.get("Cache-Control"))
+    cache_directives = {value.strip().lower() for header in page_headers.get_all("Cache-Control", [])
+                        for value in header.split(",")}
+    record("Resposta da API de sessão não pode ser armazenada em cache", True, "no-store" in cache_directives)
 
     admin_token = admin.session()["token"]
     password = "Audit!" + secrets.token_hex(16)
