@@ -25,7 +25,7 @@ export function MigrationChart({ report }: { report: Integrity | null }) {
           <span>{row.nome}</span>
           <div className="integridade-barras">
             {[row.sqlite, row.postgres].map((value, index) => <div key={index} className="integridade-linha">
-              <span className={index ? "pg" : "sqlite"} style={{ width: `${(value / max) * 100}%` }} aria-hidden="true" />
+              <progress className={index ? "pg" : "sqlite"} value={value} max={max} aria-hidden="true" />
               <small aria-label={`${index ? "PostgreSQL" : "SQLite"} ${value}`}>{amount.format(value)}</small>
             </div>)}
           </div>

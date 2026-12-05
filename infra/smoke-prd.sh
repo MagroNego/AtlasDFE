@@ -37,10 +37,12 @@ subnet="10.246.$((16#${suffix:0:2}))"
 export ATLAS_CNPJ=11222333000181 ATLAS_PRD_HOST=atlas.test
 export ATLAS_PRD_BIND_IP=127.0.0.1 ATLAS_PRD_SUBNET=$subnet.0/24 ATLAS_PRD_PROXY_IP=$subnet.250
 export ATLAS_DB_PASSWORD_FILE=$temp/postgres-password ATLAS_PRD_TLS_CERT=$temp/tls.crt ATLAS_PRD_TLS_KEY=$temp/tls.key
+export ATLAS_RUNTIME_DB_PASSWORD_FILE=$temp/postgres-runtime-password
 export ATLAS_EMISSAO_API_ORIGEM_1= ATLAS_EMISSAO_API_ORIGEM_2= ATLAS_EMISSAO_API_ORIGEM_3=
 openssl rand -hex 32 > "$ATLAS_DB_PASSWORD_FILE"
+openssl rand -hex 32 > "$ATLAS_RUNTIME_DB_PASSWORD_FILE"
 # A API e o PostgreSQL leem o arquivo com usuários do contêiner.
-chmod 444 "$ATLAS_DB_PASSWORD_FILE"
+chmod 444 "$ATLAS_DB_PASSWORD_FILE" "$ATLAS_RUNTIME_DB_PASSWORD_FILE"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$ATLAS_PRD_HOST" \
   -addext "subjectAltName=DNS:$ATLAS_PRD_HOST" -keyout "$ATLAS_PRD_TLS_KEY" -out "$ATLAS_PRD_TLS_CERT" \
   2>/dev/null
@@ -58,6 +60,10 @@ assert set(published) == {"proxy"}, published
 assert (https["host_ip"], str(https["published"]), https["target"], https["protocol"]) == ("127.0.0.1", "443", 443, "tcp")
 assert services["api"]["environment"]["ASPNETCORE_ENVIRONMENT"] == "Production"
 assert services["api"]["environment"]["Atlas__TrustedProxy"] == services["proxy"]["networks"]["default"]["ipv4_address"]
+assert services["api"]["environment"]["Database__Username"] == "atlas_runtime"
+assert {s["source"] for s in services["api"]["secrets"]} == {"atlas_runtime_db_password"}
+assert {s["source"] for s in services["migrate"]["secrets"]} == {"atlas_db_password"}
+assert services["api"]["depends_on"]["db-permissions"]["condition"] == "service_completed_successfully"
 PY
 
 cat > "$temp/smoke.yml" <<EOF
@@ -74,6 +80,18 @@ started=true
 compose build api frontend
 compose up --wait --wait-timeout 120 --no-build
 compose exec -T api dotnet Atlas.Api.dll --check-ready
+compose run --rm --no-deps -T --entrypoint /bin/sh db-permissions -ec '
+  export PGPASSWORD=$(cat /run/secrets/atlas_runtime_db_password)
+  probe=$(psql -XqAt -h db -U atlas_runtime -d atlas -c "
+    SELECT current_user = '\''atlas_runtime'\''
+      AND NOT has_schema_privilege(current_user, '\''public'\'', '\''CREATE'\'')
+      AND NOT has_database_privilege(current_user, current_database(), '\''TEMP'\'')
+      AND has_table_privilege(current_user, '\''public.atlas_auditoria'\'', '\''INSERT'\'')
+      AND NOT has_table_privilege(current_user, '\''public.atlas_auditoria'\'', '\''UPDATE'\'')
+      AND NOT has_table_privilege(current_user, '\''public.atlas_auditoria'\'', '\''DELETE'\'');
+  ")
+  test "$probe" = t
+' > /dev/null
 binding=$(compose port proxy 443)
 port=${binding##*:}
 [[ $binding == 127.0.0.1:* && $port =~ ^[0-9]+$ ]]
@@ -95,7 +113,9 @@ expect_status() {
   fi
 }
 
-client --fail --retry 8 --retry-all-errors --retry-delay 1 --output /dev/null "$origin/"
+client --fail --retry 8 --retry-all-errors --retry-delay 1 --dump-header "$temp/home.headers" --output "$temp/home.html" "$origin/"
+client --fail --dump-header "$temp/emissao.headers" --output "$temp/emissao.html" "$origin/emissao"
+python3 infra/security/check-csp.py "$temp/home" "$temp/emissao"
 expect_status 401 "$origin/api/admin/contas"
 client --fail --dump-header "$temp/headers" --output "$temp/session.json" "$origin/api/sessao"
 grep -iq '^Strict-Transport-Security:' "$temp/headers"

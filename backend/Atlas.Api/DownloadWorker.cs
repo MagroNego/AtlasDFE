@@ -9,8 +9,10 @@ internal sealed class DownloadWorker(DownloadQueue queue, string connection, str
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
         var cleanupAfter = DateTimeOffset.MinValue;
+        bool generated;
         do
         {
+            generated = false;
             try
             {
                 await using var db = await queue.OpenAsync(stoppingToken);
@@ -39,7 +41,11 @@ internal sealed class DownloadWorker(DownloadQueue queue, string connection, str
                     cleanupAfter = DateTimeOffset.UtcNow.AddMinutes(1);
                 }
                 var job = await ClaimAsync(work, stoppingToken);
-                if (job is not null) await GenerateAsync(work, job, stoppingToken);
+                if (job is not null)
+                {
+                    await GenerateAsync(work, job, stoppingToken);
+                    generated = true;
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception error)
@@ -47,7 +53,7 @@ internal sealed class DownloadWorker(DownloadQueue queue, string connection, str
                 log.LogWarning("Falha na fila de downloads ({Type}).", error.GetType().Name);
             }
         }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
+        while (!stoppingToken.IsCancellationRequested && (generated || await timer.WaitForNextTickAsync(stoppingToken)));
     }
 
     private async Task<Job?> ClaimAsync(NpgsqlConnection db, CancellationToken token)

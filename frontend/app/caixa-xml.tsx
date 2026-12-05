@@ -72,6 +72,7 @@ export function CaixaXml({ fluxo }: { fluxo: Fluxo }) {
     </div>
     <section className="painel-fiscal">
       <h2>{emissao ? "NF-e de emissão própria" : "NF-e de fornecedores"}</h2>
+      <p className="muted">O Atlas arquiva o XML recebido. A autorização fiscal do documento não foi verificada.</p>
       <form className="filtro-itens" onSubmit={buscar}>
         <label>Chave de acesso ou número<input name="busca" type="search" maxLength={44}
           inputMode="numeric" autoComplete="off" /></label>

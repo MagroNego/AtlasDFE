@@ -74,26 +74,21 @@ public sealed class XmlReceiverStore(string connection, string cnpj)
             sender, invoice.Emitente, invoice.Destinatario, invoice.Valor, invoice.Hash, xml })
             insert.Parameters.AddWithValue(value);
         bool inserted = await insert.ExecuteNonQueryAsync(token) == 1;
-        bool restoreEmission = false;
         if (!inserted)
         {
             await using var query = new NpgsqlCommand("""
-                SELECT n.hash, $2='emissao' AND NOT EXISTS (
-                    SELECT 1 FROM emissao_notas e WHERE e.cnpj=n.cnpj AND e.chave=n.chave
-                )
-                FROM atlas_receptor_notas n WHERE n.cnpj=$1 AND n.fluxo=$2 AND n.chave=$3
+                SELECT hash FROM atlas_receptor_notas WHERE cnpj=$1 AND fluxo=$2 AND chave=$3
                 """, db, tx);
             query.Parameters.AddWithValue(cnpj);
             query.Parameters.AddWithValue(flow);
             query.Parameters.AddWithValue(invoice.Chave);
-            await using var existing = await query.ExecuteReaderAsync(token);
-            if (!await existing.ReadAsync(token) || existing.GetString(0) != invoice.Hash)
+            if ((string?)await query.ExecuteScalarAsync(token) != invoice.Hash)
                 return new(invoice.Chave, "conflito");
-            restoreEmission = existing.GetBoolean(1);
         }
 
-        if (outbound && (inserted || restoreEmission))
-            await EmissionStore.InsertAsync(tx, cnpj, invoice, token);
+        if (outbound && !await EmissionStore.InsertAsync(tx, cnpj, invoice, token)
+            && !await EmissionStore.MatchesAsync(tx, cnpj, invoice, token))
+            return new(invoice.Chave, "conflito");
         await tx.CommitAsync(token);
         return new(invoice.Chave, inserted ? "recebido" : "duplicado");
     }
@@ -138,7 +133,10 @@ public sealed class XmlReceiverStore(string connection, string cnpj)
 
     private static string Field(XElement? parent, string name) => parent?.Element(Nfe + name)?.Value.Trim() ?? "";
 
-    public sealed record Receipt(string Chave, string Situacao);
+    public sealed record Receipt(string Chave, string Situacao)
+    {
+        public bool AutorizacaoFiscalVerificada => false;
+    }
     public sealed record InboxNote(string Chave, int Numero, int Serie, DateOnly Emissao, string EmitenteCnpj,
         string Emitente, string Destinatario, decimal Valor, DateTimeOffset RecebidoEm);
 }

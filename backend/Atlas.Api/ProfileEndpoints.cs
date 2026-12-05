@@ -16,22 +16,26 @@ internal static class ProfileEndpoints
             if (!Administration.ValidEmail(email) || !Administration.ValidUserName(input.Usuario)
                 || input.Senha is not { Length: >= 12 and <= 128 })
                 return Results.BadRequest(new { erro = "Confira o e-mail, usuário e senha de 12 a 128 caracteres." });
-            await using var tx = await db.Database.BeginTransactionAsync(token);
-            await Administration.LockAsync(db, token);
-            if (await users.FindByEmailAsync(email!) is not null)
-                return Results.BadRequest(new { erro = "Não foi possível solicitar a conta. Consulte a administração." });
             var account = new IdentityUser
             {
                 UserName = input.Usuario?.Trim() is { Length: > 0 } name ? name : email,
                 Email = email, LockoutEnabled = true, LockoutEnd = DateTimeOffset.MaxValue,
             };
+            foreach (var validator in users.PasswordValidators)
+                if (!(await validator.ValidateAsync(users, account, input.Senha)).Succeeded)
+                    return Results.BadRequest(new { erro = "Confira os requisitos da senha." });
+
+            await using var tx = await db.Database.BeginTransactionAsync(token);
+            await Administration.LockAsync(db, token);
+            if (await users.FindByEmailAsync(email!) is not null || await users.FindByNameAsync(account.UserName!) is not null)
+                return Results.NoContent();
             var result = await users.CreateAsync(account, input.Senha);
             if (result.Succeeded) result = await Administration.SetRoleAsync(users, roles, account, Administration.Consulta);
             if (!result.Succeeded) return Results.BadRequest(new { erro = "Não foi possível solicitar a conta. Confira os dados." });
             await Administration.AuditAsync(db, cnpj, email!, "conta.solicitar", email!, token);
             await tx.CommitAsync(token);
             return Results.NoContent();
-        }).AllowAnonymous().RequireRateLimiting("login");
+        }).AllowAnonymous().RequireRateLimiting("cadastro");
 
         app.MapGet("/api/perfil", async (HttpContext http, UserManager<IdentityUser> users) =>
         {

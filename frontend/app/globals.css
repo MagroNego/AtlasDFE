@@ -395,9 +395,15 @@ button.acao-nota[aria-expanded="true"] { background: var(--painel); border-color
 .integridade-grafico { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 7px; max-width: 600px; }
 .integridade-grafico li { display: grid; grid-template-columns: minmax(92px, 0.65fr) minmax(100px, 1fr); gap: 2px 12px; align-items: center; margin: 0; }
 .integridade-linha { display: flex; align-items: center; gap: 6px; height: 14px; }
-.integridade-linha > span { display: block; height: 6px; border-radius: 2px; max-width: calc(100% - 5ch); }
-.integridade-linha .sqlite { background: var(--muted); }
-.integridade-linha .pg { background: var(--primaria); }
+.integridade-linha > progress {
+  appearance: none; height: 6px; width: min(100%, 48ch); max-width: calc(100% - 5ch);
+  border: 0; border-radius: 2px; overflow: hidden; background: transparent; accent-color: var(--barra);
+}
+.integridade-linha .sqlite { --barra: var(--muted); }
+.integridade-linha .pg { --barra: var(--primaria); }
+.integridade-linha progress::-webkit-progress-bar { background: transparent; }
+.integridade-linha progress::-webkit-progress-value { background: var(--barra); }
+.integridade-linha progress::-moz-progress-bar { background: var(--barra); }
 .integridade-diferenca { grid-column: 2; color: var(--erro, #a22); }
 
 /* Superfícies quentes e suaves no claro, paletas escuras com acentos próprios. */

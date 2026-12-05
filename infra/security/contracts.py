@@ -87,6 +87,8 @@ def run():
     new_email = "novo-leitor@example.test"
     status = anonymous.call("/api/cadastro", "POST", {"email": new_email, "senha": password}, anonymous.session()["token"])[0]
     record("Cadastro público fictício", 204, status, required=True)
+    duplicate = anonymous.call("/api/cadastro", "POST", {"email": new_email, "senha": password}, anonymous.session()["token"])
+    record("Cadastro repetido devolve a mesma resposta pública", True, duplicate[0] == status and duplicate[2] == b"")
     created = next((item for item in json.loads(admin.call("/api/admin/contas")[2]) if item["email"] == new_email), {})
     record("Cadastro inicia como Consulta bloqueado", True, created.get("perfil") == "consulta" and created.get("ativa") is False)
     record("Conta pública sem aprovação não inicia sessão", 401, anonymous.login(new_email, password)[0])
