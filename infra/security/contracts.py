@@ -4,21 +4,19 @@ import json
 import os
 from pathlib import Path
 import secrets
-import ssl
 import sys
 import time
 from urllib.error import HTTPError, URLError
-from urllib.request import build_opener, HTTPCookieProcessor, HTTPSHandler, ProxyHandler, Request
+from urllib.request import build_opener, HTTPCookieProcessor, ProxyHandler, Request
 
-ORIGIN = "https://atlas-audit.test"
+ORIGIN = "http://api:8080"
 NOTE = "9101"
 checks = []
 
 
 class Client:
     def __init__(self):
-        context = ssl.create_default_context(cafile="/audit/ca.crt")
-        self.http = build_opener(ProxyHandler({}), HTTPCookieProcessor(http.cookiejar.CookieJar()), HTTPSHandler(context))
+        self.http = build_opener(ProxyHandler({}), HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
     def call(self, path, method="GET", body=None, token=None, content_type="application/json"):
         headers = {"Content-Type": content_type} if body is not None else {}
@@ -54,20 +52,20 @@ def run():
     anonymous, admin, owner, other, reader = [Client() for _ in range(5)]
     for attempt in range(6):
         try:
-            page_status, page_headers, _ = anonymous.call("/")
+            page_status, page_headers, _ = anonymous.call("/api/sessao")
             break
         except (URLError, TimeoutError):
             if attempt == 5:
                 raise
             time.sleep(2)
-    record("Proxy HTTPS interno respondeu", 200, page_status, required=True)
+    record("API interna respondeu", 200, page_status, required=True)
     record("API administrativa sem sessão", 401, anonymous.call("/api/admin/contas")[0])
     record("Consulta NF-e sem sessão", 401, anonymous.call("/api/consulta?numero=" + NOTE)[0])
     status, headers, _ = admin.login(os.environ["Bootstrap__Email"], os.environ["Bootstrap__Password"])
     record("Login do administrador fictício", 204, status, required=True)
     cookie = next((v.lower() for v in headers.get_all("Set-Cookie", []) if v.startswith("Atlas.Session=")), "")
-    record("Cookie de sessão Secure e HttpOnly", True, "secure" in cookie and "httponly" in cookie)
-    record("HSTS no proxy HTTPS", True, "max-age=" in page_headers.get("Strict-Transport-Security", ""))
+    record("Cookie de sessão HttpOnly", True, "httponly" in cookie)
+    record("Resposta da API de sessão não pode ser armazenada em cache", "no-store", page_headers.get("Cache-Control"))
 
     admin_token = admin.session()["token"]
     password = "Audit!" + secrets.token_hex(16)
@@ -137,9 +135,8 @@ except PrerequisiteError:
     pass
 except Exception as error:
     cause = error.reason if isinstance(error, URLError) else error
-    detail = f" (verificação TLS {cause.verify_code})" if isinstance(cause, ssl.SSLCertVerificationError) else ""
     checks.append({"name": "Infraestrutura ou contrato da API", "expected": "resposta válida",
-                   "actual": type(cause).__name__ + detail, "passed": False})
+                   "actual": type(cause).__name__, "passed": False})
 ok = bool(checks) and all(row["passed"] for row in checks)
 json.dump({"tool": "contracts", "status": "ok" if ok else "failed", "checks": checks}, sys.stdout, ensure_ascii=False)
 sys.exit(0 if ok else 1)

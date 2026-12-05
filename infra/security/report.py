@@ -112,7 +112,7 @@ def report(directory):
         print("Nenhum resultado de execução disponível.")
 
     print("\n## Alertas automáticos para triagem\n")
-    print("Os alertas de ferramenta precisam de validação humana. O ZAP observa respostas diretas do frontend HTTP interno, e os testes da API verificam o proxy HTTPS.")
+    print("Os alertas de ferramenta precisam de validação humana. O ZAP observa respostas diretas do frontend HTTP interno e os testes de permissões usam a API HTTP interna. O HTTPS é coberto pelo smoke de produção separado.")
     print("\n| Ferramenta | Severidade informada | Regra ou CVE | Evidência |\n|---|---|---|---|")
     for tool, result in assessments.items():
         findings = (result or {}).get("findings", [])
