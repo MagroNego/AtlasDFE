@@ -11,7 +11,12 @@ permissions:
   contents: read
 
 jobs:
+  auditoria:
+    if: github.ref == 'refs/heads/security/audit'
+    uses: ./.github/workflows/security-audit.yml
+
   backend:
+    if: github.ref != 'refs/heads/security/audit'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -39,6 +44,7 @@ jobs:
       - run: dotnet run --project backend/Atlas.Api --no-build -- --migrate
       - run: dotnet run --project tests/Atlas.Sefaz.Checks --no-restore
   frontend:
+    if: github.ref != 'refs/heads/security/audit'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -54,6 +60,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
   production:
+    if: github.ref != 'refs/heads/security/audit'
     name: Pacote de produção
     runs-on: ubuntu-latest
     timeout-minutes: 25
