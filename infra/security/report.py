@@ -52,12 +52,24 @@ def normalize(tool, code, path):
 
 def read(path):
     if path.is_file():
-        return json.loads(path.read_text())
+        try:
+            return json.loads(path.read_text())
+        except (ValueError, OSError):
+            return {"status": "error", "invalid": True}
     return None
 
 
 def md(value):
     return str(value).replace("\n", " ").replace("\r", " ").replace("|", "\\|").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def secret_review(finding):
+    keys = ("commit", "location", "line", "title")
+    entries = read(Path(__file__).with_name("reviewed-secrets.json"))
+    for entry in entries or []:
+        if all(finding.get(key) == entry[key] for key in keys):
+            return entry["reason"]
+    return None
 
 
 def report(directory):
@@ -70,12 +82,16 @@ def report(directory):
         assessments[tool] = result
         if result is None:
             state = "Sem evidência de execução"
+        elif result.get("invalid"):
+            state = "Evidência ausente ou inválida no artefato"
         elif tool == "contracts":
             state = f'{sum(check["passed"] for check in result["checks"])}/{len(result["checks"])} verificações passaram'
         elif result["status"] != "ok":
             state = f'Falha da ferramenta (código {result["exit"]})'
         else:
             state = f'{len(result["findings"])} alertas'
+            if tool == "gitleaks":
+                state += f', {sum(bool(secret_review(row)) for row in result["findings"])} já triados'
             if result.get("parse_warnings"):
                 state += f', {result["parse_warnings"]} avisos de análise'
         print(f"| {tool} | {state} |")
@@ -110,7 +126,11 @@ def report(directory):
                 evidence += f' · atual {md(row["version"])}'
             if row.get("fixed"):
                 evidence += f' · correção {md(row["fixed"])}'
-            print(f'| {tool} | {md(row["severity"])} | {md(row["title"])} | {evidence} |')
+            review = secret_review(row) if tool == "gitleaks" else None
+            severity = "Falso positivo revisado" if review else md(row["severity"])
+            if review:
+                evidence += " · " + md(review)
+            print(f'| {tool} | {severity} | {md(row["title"])} | {evidence} |')
         if len(findings) > 100:
             print(f"| {tool} | — | Outros {len(findings) - 100} alertas | Consulte o JSON filtrado. |")
     print("\n" + "\n".join(f"- **{tool}:** {value}" for tool, value in RECOMMEND.items()))
@@ -124,7 +144,10 @@ def gate(directory, tools):
     rejected = []
     for tool in tools:
         result = read(directory / f"{tool}.json") or {}
-        if result.get("status") != "ok" or (tool == "gitleaks" and result.get("findings")):
+        unreviewed_secret = tool == "gitleaks" and any(
+            not secret_review(row) for row in result.get("findings", [])
+        )
+        if result.get("status") != "ok" or unreviewed_secret:
             rejected.append(tool)
     if rejected:
         print("Revisão necessária para: " + ", ".join(rejected), file=sys.stderr)

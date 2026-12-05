@@ -7,7 +7,7 @@ import secrets
 import ssl
 import sys
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import build_opener, HTTPCookieProcessor, HTTPSHandler, ProxyHandler, Request
 
 ORIGIN = "https://atlas-audit.test"
@@ -17,7 +17,7 @@ checks = []
 
 class Client:
     def __init__(self):
-        context = ssl.create_default_context(cafile="/audit/tls.crt")
+        context = ssl.create_default_context(cafile="/audit/ca.crt")
         self.http = build_opener(ProxyHandler({}), HTTPCookieProcessor(http.cookiejar.CookieJar()), HTTPSHandler(context))
 
     def call(self, path, method="GET", body=None, token=None, content_type="application/json"):

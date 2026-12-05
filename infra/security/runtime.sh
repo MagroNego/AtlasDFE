@@ -29,11 +29,23 @@ export Bootstrap__Password="Atlas!$(openssl rand -hex 20)"
 
 openssl rand -hex 32 > "$ATLAS_DB_PASSWORD_FILE"
 chmod 444 "$ATLAS_DB_PASSWORD_FILE"
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$ATLAS_PRD_HOST" \
-  -addext "subjectAltName=DNS:$ATLAS_PRD_HOST" \
-  -addext "basicConstraints=critical,CA:TRUE" \
-  -addext "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign" -keyout "$ATLAS_PRD_TLS_KEY" -out "$ATLAS_PRD_TLS_CERT" 2>/dev/null
-chmod 444 "$ATLAS_PRD_TLS_CERT"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=Atlas Audit Test CA" \
+  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  -keyout "$tmp/ca.key" -out "$tmp/ca.crt" 2>/dev/null
+openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$ATLAS_PRD_HOST" \
+  -keyout "$ATLAS_PRD_TLS_KEY" -out "$tmp/tls.csr" 2>/dev/null
+cat > "$tmp/tls.ext" <<TLS
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:$ATLAS_PRD_HOST
+authorityKeyIdentifier=keyid,issuer
+TLS
+openssl x509 -req -in "$tmp/tls.csr" -CA "$tmp/ca.crt" -CAkey "$tmp/ca.key" \
+  -CAcreateserial -days 1 -extfile "$tmp/tls.ext" -out "$ATLAS_PRD_TLS_CERT" 2>/dev/null
+openssl verify -CAfile "$tmp/ca.crt" -purpose sslserver -verify_hostname "$ATLAS_PRD_HOST" \
+  -x509_strict "$ATLAS_PRD_TLS_CERT" >/dev/null
+chmod 444 "$tmp/ca.crt"
 
 cat > "$tmp/isolation.yml" <<YAML
 services:
@@ -79,7 +91,7 @@ docker run --rm --network "${project}_default" --cap-drop ALL --security-opt no-
   --add-host "$ATLAS_PRD_HOST:$ATLAS_PRD_PROXY_IP" \
   -v "$PWD/infra/security/contracts.py:/audit/contracts.py:ro" \
   -v "$PWD/tests/fixtures/nfe-emissao-ficticia.xml:/audit/nfe.xml:ro" \
-  -v "$ATLAS_PRD_TLS_CERT:/audit/tls.crt:ro" \
+  -v "$tmp/ca.crt:/audit/ca.crt:ro" \
   -e Bootstrap__Email -e Bootstrap__Password python:3.13-slim \
   python /audit/contracts.py > audit-results/contracts.json || test_rc=$?
 

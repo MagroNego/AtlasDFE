@@ -14,7 +14,7 @@ No fim da execução, consulte o resumo do job **Relatório consolidado** ou bai
 
 O ambiente de execução usa um PostgreSQL descartável, CNPJ e NF-e fictícios, certificado local de HTTPS criado para a execução e rede Docker interna sem portas no host. O certificado é só para o HTTPS de teste. A coleta está desativada. Os testes da API verificam o proxy HTTPS, enquanto o ZAP observa o frontend HTTP interno. Leve esse recorte em conta ao triar alertas de cabeçalho. O job de dependências atualiza regras e bases públicas antes ou durante a análise estática. Não acessa a SEFAZ nem uma implantação existente.
 
-A análise pode indicar alertas que ainda precisam de triagem. Um relatório ausente, falha de ferramenta ou erro de uma verificação da API não equivale a uma auditoria aprovada. O CI também falha se houver alerta de possível segredo. O repositório é público, então os artefatos devem continuar restritos a evidências sanitizadas. Credenciais reais devem ser revogadas e substituídas se forem encontradas.
+A análise pode indicar alertas que ainda precisam de triagem. Um relatório ausente, falha de ferramenta ou erro de uma verificação da API não equivale a uma auditoria aprovada. O CI falha se houver alerta de possível segredo sem triagem. As exceções são identificadas por revisão completa, caminho, linha e regra, e continuam no relatório. O repositório é público, então os artefatos devem continuar restritos a evidências sanitizadas. Credenciais reais devem ser revogadas e substituídas se forem encontradas.
 
 ## Strix Open Source
 
