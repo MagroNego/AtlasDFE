@@ -2,7 +2,7 @@ name: Auditoria Atlas DFE
 
 on:
   push:
-    branches: ['security/audit']
+    branches: ['security/audit', 'security/hardening']
   pull_request:
     branches: ['codex/modernizacao-frontend']
   workflow_call:

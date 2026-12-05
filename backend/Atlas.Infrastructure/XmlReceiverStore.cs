@@ -138,7 +138,10 @@ public sealed class XmlReceiverStore(string connection, string cnpj)
 
     private static string Field(XElement? parent, string name) => parent?.Element(Nfe + name)?.Value.Trim() ?? "";
 
-    public sealed record Receipt(string Chave, string Situacao);
+    public sealed record Receipt(string Chave, string Situacao)
+    {
+        public bool AutorizacaoFiscalVerificada => false;
+    }
     public sealed record InboxNote(string Chave, int Numero, int Serie, DateOnly Emissao, string EmitenteCnpj,
         string Emitente, string Destinatario, decimal Valor, DateTimeOffset RecebidoEm);
 }

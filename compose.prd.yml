@@ -8,10 +8,27 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
 
+  db-permissions:
+    image: postgres:18.6
+    entrypoint: ["/bin/sh", "/atlas-db-runtime-role.sh"]
+    volumes:
+      - ./infra/db-runtime-role.sh:/atlas-db-runtime-role.sh:ro
+    secrets: [atlas_db_password, atlas_runtime_db_password]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   api:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       Atlas__TrustedProxy: ${ATLAS_PRD_PROXY_IP:-172.29.47.250}
+      Database__Username: atlas_runtime
+      Database__PasswordFile: /run/secrets/atlas_runtime_db_password
+      Database__RequireRestrictedRole: "true"
+    secrets: !override [atlas_runtime_db_password]
+    depends_on:
+      db-permissions:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   frontend:
@@ -44,6 +61,8 @@ networks:
         - subnet: ${ATLAS_PRD_SUBNET:-172.29.47.0/24}
 
 secrets:
+  atlas_runtime_db_password:
+    file: ${ATLAS_RUNTIME_DB_PASSWORD_FILE:-./secrets/postgres-runtime-password}
   atlas_tls_cert:
     file: ${ATLAS_PRD_TLS_CERT:?Informe o caminho do certificado HTTPS}
   atlas_tls_key:

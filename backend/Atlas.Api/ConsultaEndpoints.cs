@@ -276,7 +276,7 @@ internal static class ConsultaEndpoints
             "", Status(note), note.Detalhe.GetProperty("ctes").GetArrayLength() > 0 ? "CT-e Vinculado" : "Não localizado"];
     }
 
-    private static string Status(Nota note) => note.Detalhe.GetProperty("cancelada").GetBoolean() ? "Cancelada" : "Autorizada";
+    private static string Status(Nota note) => note.Detalhe.GetProperty("cancelada").GetBoolean() ? "Cancelada" : "Sem cancelamento registrado";
 
     private static string Value(JsonElement element, string field) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(field, out var value) ? value.GetString() ?? "" : "";

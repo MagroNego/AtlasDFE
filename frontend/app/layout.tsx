@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import AtlasFrame from "./atlas-frame";
 import "./globals.css";
 
@@ -15,9 +16,10 @@ const restoreTheme = `try {
   if (["light", "dark", "catppuccin", "tokyo"].includes(theme)) document.documentElement.dataset.theme = theme;
 } catch {}`;
 
-export default function Layout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function Layout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const nonce = (await headers()).get("x-atlas-nonce") ?? undefined;
   return <html lang="pt-BR" suppressHydrationWarning>
-    <head><script dangerouslySetInnerHTML={{ __html: restoreTheme }} /></head>
+    <head><script nonce={nonce} dangerouslySetInnerHTML={{ __html: restoreTheme }} /></head>
     <body><AtlasFrame>{children}</AtlasFrame></body>
   </html>;
 }

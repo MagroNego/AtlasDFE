@@ -3,7 +3,7 @@ name: CI Atlas DFE
 on:
   pull_request:
   push:
-    branches: [main, refactor/arquitetura-oculus]
+    branches: [main, refactor/arquitetura-oculus, 'security/hardening']
   workflow_dispatch:
   workflow_call:
 

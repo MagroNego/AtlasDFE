@@ -24,7 +24,24 @@ separado, chamado `atlas-dfe-prd`, com seus próprios volumes.
 Configure no `.env` o `ATLAS_CNPJ`, o `ATLAS_PRD_HOST` e os caminhos
 `ATLAS_PRD_TLS_CERT` e `ATLAS_PRD_TLS_KEY` para o certificado com a cadeia
 PEM e a chave privada HTTPS do hostname. Mantenha o arquivo de senha do
-PostgreSQL. Para acesso pela rede, defina `ATLAS_PRD_BIND_IP` com o IP do
+PostgreSQL usado nas migrações. Em uma instalação nova ou já existente, crie
+uma segunda senha só para a API em `secrets/postgres-runtime-password`
+(ou aponte `ATLAS_RUNTIME_DB_PASSWORD_FILE` para outro arquivo):
+
+```bash
+mkdir -p secrets
+chmod 700 secrets
+if [ ! -s secrets/postgres-runtime-password ]; then
+  (umask 077; openssl rand -hex 32 > secrets/postgres-runtime-password)
+fi
+chmod 444 secrets/postgres-runtime-password
+```
+
+O serviço `db-permissions` prepara o papel restrito após as migrações. A API
+recebe somente o arquivo da segunda senha. Para atualizações de PRD, faça
+backup antes de subir e preserve o volume e a senha de migração existentes.
+Se alterar a senha da API, recrie `db-permissions` e `api` para aplicar a troca.
+Para acesso pela rede, defina `ATLAS_PRD_BIND_IP` com o IP do
 servidor nessa rede e aponte o DNS do hostname para ele. O padrão é publicar
 em `127.0.0.1`.
 
@@ -58,7 +75,7 @@ bash infra/backup-prd.sh backup "$HOME/backups/atlas-$(date +%Y%m%d-%H%M%S)"
 
 Passe o nome do projeto como terceiro argumento se a instalação usar outro nome
 além de `atlas-dfe-prd`. Guarde uma cópia criptografada em outro local com acesso
-restrito. Preserve à parte o `.env`, a senha do PostgreSQL, o certificado e a
+restrito. Preserve à parte o `.env`, as duas senhas do PostgreSQL, o certificado e a
 chave HTTPS, e qualquer certificado SEFAZ configurado por arquivo externo.
 Registre a versão do Atlas usada na cópia.
 

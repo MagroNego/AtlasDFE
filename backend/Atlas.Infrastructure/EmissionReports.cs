@@ -150,7 +150,7 @@ public sealed class EmissionReports(string connection)
             row["Itens"] = reader.GetInt32(7);
             row["Vl. PIS Retido"] = reader.GetDecimal(8);
             row["Vl. COFINS Retido"] = reader.GetDecimal(9);
-            row["Situação"] = reader.GetBoolean(11) ? "Cancelada" : "Autorizada";
+            row["Situação"] = reader.GetBoolean(11) ? "Cancelada" : "Sem cancelamento registrado";
             using var ctes = JsonDocument.Parse(reader.GetString(12));
             row["CT-e vinculado"] = string.Join(" | ", ctes.RootElement.EnumerateArray().Select(cte =>
                 cte.TryGetProperty("chave", out var chave) ? chave.GetString() ?? "" : "").Where(chave => chave.Length > 0));

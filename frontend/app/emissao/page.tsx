@@ -158,7 +158,7 @@ export default function Emissao() {
       <div className="campos-fiscais campos-emissao">
         <label>Relatório<select name="tipo"><option value="notas">Notas emitidas</option><option value="itens">Itens e impostos</option><option value="retencoes">PIS/COFINS retidos</option></select></label>
         <label>Nota, chave, empresa ou item<input name="busca" maxLength={200} placeholder="NF, chave, destinatário ou item" /></label>
-        <label>Situação<select name="situacao"><option value="">Todas</option><option value="autorizada">Autorizada</option><option value="cancelada">Cancelada</option></select></label>
+        <label>Situação<select name="situacao"><option value="">Todas</option><option value="autorizada">Sem cancelamento registrado</option><option value="cancelada">Cancelada</option></select></label>
         <CampoData name="inicio" label="Emissão de" />
         <CampoData name="fim" label="Até" />
         <label>Item<input name="item" type="search" maxLength={200} placeholder="Descrição, código ou NCM" /></label>
@@ -221,7 +221,7 @@ export default function Emissao() {
                   <td role="cell" className="numero">{note.emissao.split("-").reverse().join("/")}</td>
                   <td role="cell">{note.destinatario}</td>
                   <td role="cell" className="numero">{currency.format(note.valor)}</td>
-                  <td role="cell">{note.cancelada ? <span className="selo selo-cancelado">Cancelada</span> : "Autorizada"}</td>
+                  <td role="cell">{note.cancelada ? <span className="selo selo-cancelado">Cancelada</span> : "Sem cancelamento registrado"}</td>
                 </tr>
                 {activeDetail && activeDetail.tipo !== "itens" && <tr key={activeDetail.tipo} role="row" className="linha-detalhe" id={detailId}>
                   <td role="cell" colSpan={7}>

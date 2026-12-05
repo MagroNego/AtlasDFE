@@ -84,8 +84,11 @@ internal static class LegacyMigrationChecks
             var receiver = new XmlReceiverStore(connection, cnpj);
             try
             {
-                if ((await receiver.SaveAsync("emissao", xml, default)).Situacao != "recebido")
+                var receipt = await receiver.SaveAsync("emissao", xml, default);
+                if (receipt.Situacao != "recebido")
                     throw new Exception("A nota de teste deveria chegar pelo receptor.");
+                if (receipt.AutorizacaoFiscalVerificada)
+                    throw new Exception("O recebimento do XML não deve ser registrado como autorização fiscal verificada.");
                 try
                 {
                     await LegacyHistoryImport.ImportAsync(connection, file, cnpj, null, default);

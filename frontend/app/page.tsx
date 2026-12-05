@@ -159,7 +159,7 @@ export default function Consulta() {
         <label>Situação
           <select name="situacao">
             <option value="">Todas</option>
-            <option value="autorizada">Autorizada</option>
+            <option value="autorizada">Sem cancelamento registrado</option>
             <option value="cancelada">Cancelada</option>
           </select>
         </label>

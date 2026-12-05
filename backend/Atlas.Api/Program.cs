@@ -57,7 +57,7 @@ if (string.IsNullOrWhiteSpace(connectionString))
     {
         Host = configuration["Database:Host"] ?? "db",
         Database = "atlas",
-        Username = "atlas",
+        Username = configuration["Database:Username"] ?? "atlas",
         Password = File.ReadAllText(passwordFile).Trim(),
     }.ConnectionString;
 }
