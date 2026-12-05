@@ -37,12 +37,7 @@ internal static class EmissionChecks
         const string owner = "00000000000001";
         await using var db = new NpgsqlConnection(connection);
         await db.OpenAsync();
-        await using (var delete = new NpgsqlCommand("DELETE FROM emissao_notas WHERE cnpj=$1 AND chave=$2", db))
-        {
-            delete.Parameters.AddWithValue(owner);
-            delete.Parameters.AddWithValue(key);
-            await delete.ExecuteNonQueryAsync();
-        }
+        await LimparAsync();
         try
         {
             var store = new EmissionStore(connection);
@@ -65,6 +60,15 @@ internal static class EmissionChecks
             Check(book[0].Linhas.Count == 1 && book[1].Linhas.Count == 1 && book[2].Linhas.Count == 1, "mesmos filtros nas três abas");
             Check(Equals(book[3].Linhas[0]["Peso líq."], 3.5m), "resumo conserva o peso da nota, sem rateio por item");
             Check(Equals(book[2].Linhas[0]["Vl. COFINS Retido"], 1.20m), "retenção no nível da nota");
+            var foundByItem = await reports.WorkbookAsync(owner, "Peça A", null, null, "", "001", default);
+            Check(foundByItem.All(sheet => sheet.Linhas.Count == 1)
+                && Equals(foundByItem[2].Linhas[0]["Vl. COFINS Retido"], 1.20m),
+                "o Excel conserva a retenção da nota encontrada pelo produto");
+            var itemView = await reports.WorkbookAsync(owner, "Peça A", null, null, "", "", default, kind: "itens");
+            Check(itemView.All(sheet => sheet.Linhas.Count == 1) && Equals(itemView[1].Linhas[0]["Codigo"], "001"),
+                "o Excel preserva os itens visíveis quando o relatório selecionado é Itens");
+            Check((await reports.WorkbookAsync(owner, "Termo inexistente", null, null, "", "", default))
+                .All(sheet => sheet.Linhas.Count == 0 && sheet.Colunas.Length > 0), "Excel vazio mantém cabeçalhos");
             Check((await reports.ReadAsync(owner, "itens", "Peça A", null, null, "", "002", "", 0, 101, default)).Linhas.Count == 0,
                 "busca e filtro de item devem coincidir na mesma linha");
             Check((await reports.ReadAsync("00000000000002", "itens", "97301", null, null, "", "", "", 0, 101, default)).Linhas.Count == 0,
@@ -73,6 +77,23 @@ internal static class EmissionChecks
             Check((await store.ImportAsync(owner, [("teste.xml", changed)], default)).Existing == 1, "XML diferente não substitui a nota");
             var unchanged = await reports.ReadAsync(owner, "itens", "Alterada", null, null, "", "", key, 0, 101, default);
             Check(unchanged.Linhas.Count == 0, "conteúdo original preservado");
+
+            var receiver = new XmlReceiverStore(connection, owner);
+            string processed = $"""
+                <nfeProc xmlns="http://www.portalfiscal.inf.br/nfe">
+                  {Encoding.UTF8.GetString(xml).Replace("<ide>", "<ide><tpAmb>1</tpAmb>")}
+                  <protNFe><infProt><tpAmb>1</tpAmb><chNFe>{key}</chNFe><cStat>100</cStat>
+                    <nProt>000000000000001</nProt></infProt></protNFe>
+                </nfeProc>
+                """;
+            var conflict = await receiver.SaveAsync("emissao", Encoding.UTF8.GetBytes(processed.Replace("<vNF>40", "<vNF>41")), default);
+            Check(conflict.Situacao == "conflito" && await receiver.DownloadAsync("emissao", key, default) is null,
+                "XML divergente não é arquivado quando a Emissão já possui a chave");
+            byte[] equivalent = Encoding.UTF8.GetBytes(processed);
+            Check((await receiver.SaveAsync("emissao", equivalent, default)).Situacao == "recebido",
+                "NFe e nfeProc com os mesmos dados coexistem");
+            Check((await receiver.SaveAsync("emissao", equivalent, default)).Situacao == "duplicado",
+                "reentrega do XML preserva idempotência");
             using var cancellation = new MemoryStream(Encoding.UTF8.GetBytes($"""
                 <procEventoNFe xmlns="http://www.portalfiscal.inf.br/nfe">
                   <evento><infEvento><tpAmb>1</tpAmb><CNPJ>{owner}</CNPJ><chNFe>{key}</chNFe>
@@ -87,9 +108,17 @@ internal static class EmissionChecks
         }
         finally
         {
-            await using var delete = new NpgsqlCommand("DELETE FROM emissao_notas WHERE cnpj=$1 AND chave=$2", db);
-            delete.Parameters.AddWithValue(owner);
-            delete.Parameters.AddWithValue(key);
+            await LimparAsync();
+        }
+
+        async Task LimparAsync()
+        {
+            await using var delete = new NpgsqlCommand("""
+                DELETE FROM atlas_receptor_notas WHERE cnpj=@cnpj AND chave=@chave AND fluxo='emissao';
+                DELETE FROM emissao_notas WHERE cnpj=@cnpj AND chave=@chave;
+                """, db);
+            delete.Parameters.AddWithValue("cnpj", owner);
+            delete.Parameters.AddWithValue("chave", key);
             await delete.ExecuteNonQueryAsync();
         }
     }

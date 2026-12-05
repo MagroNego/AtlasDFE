@@ -1,0 +1,34 @@
+[
+  {
+    "severity": "Média",
+    "title": "Privilégios amplos do usuário PostgreSQL da API",
+    "evidence": "Em uma instalação nova, a API usa a mesma conta que inicializa o PostgreSQL. A conta criada pela imagem oficial com POSTGRES_USER é superusuária.",
+    "path": "docker-compose.yml",
+    "line": 24,
+    "recommendation": "Separar as contas de provisionamento, migração e execução e restringir a conta de execução às operações necessárias."
+  },
+  {
+    "severity": "Média",
+    "title": "Procedência fiscal do XML recebido não verificada",
+    "evidence": "Com uma credencial válida do receptor, o XML ingressa após conferência dos campos declarados no protocolo. A conferência não valida assinatura nem comprova autorização na SEFAZ.",
+    "path": "backend/Atlas.Infrastructure/XmlReceiverStore.cs",
+    "line": 50,
+    "recommendation": "Identificar documentos importados como não verificados e exigir validação da procedência antes de tratá-los como fiscalmente autorizados."
+  },
+  {
+    "severity": "Baixa",
+    "title": "Cadastro público diferencia e-mail existente",
+    "evidence": "Quando o cadastro opcional está ativo, um e-mail existente retorna 400 e uma solicitação válida nova retorna 204. O cadastro público vem desativado.",
+    "path": "backend/Atlas.Api/ProfileEndpoints.cs",
+    "line": 21,
+    "recommendation": "Retornar a mesma resposta genérica para solicitações válidas, manter a limitação de solicitações e auditar internamente."
+  },
+  {
+    "severity": "Endurecimento",
+    "title": "Política CSP não restringe scripts",
+    "evidence": "A política define frame-ancestors, base-uri e object-src, sem script-src ou default-src. Isso não demonstra execução de script indevido.",
+    "path": "frontend/next.config.ts",
+    "line": 12,
+    "recommendation": "Adicionar uma política de script com nonce ou hash compatível com Next.js e validar a interface antes de aplicar."
+  }
+]

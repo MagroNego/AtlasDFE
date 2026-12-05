@@ -1,0 +1,84 @@
+name: Auditoria Atlas DFE
+
+on:
+  push:
+    branches: ['security/audit', 'security/hardening']
+  pull_request:
+    branches: ['codex/modernizacao-frontend']
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: Segredos, código e dependências
+    if: github.event_name != 'pull_request' || (github.head_ref == 'security/audit' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Gitleaks, Semgrep e Trivy
+        run: bash infra/security/static.sh
+      - name: Enviar evidências filtradas
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: auditoria-estatica
+          path: audit-results/
+          retention-days: 7
+  runtime:
+    name: Controles da API e OWASP ZAP passivo
+    if: github.event_name != 'pull_request' || (github.head_ref == 'security/audit' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Ambiente isolado e verificações defensivas
+        run: bash infra/security/runtime.sh
+      - name: Enviar evidências filtradas
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: auditoria-execucao
+          path: audit-results/
+          retention-days: 7
+  report:
+    name: Relatório consolidado
+    if: always() && (github.event_name != 'pull_request' || (github.head_ref == 'security/audit' && github.event.pull_request.head.repo.full_name == github.repository))
+    needs: [static, runtime]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        continue-on-error: true
+        with:
+          pattern: auditoria-*
+          path: audit-results
+          merge-multiple: true
+      - name: Consolidar e publicar resumo
+        env:
+          AUDIT_STATIC_RESULT: ${{ needs.static.result }}
+          AUDIT_RUNTIME_RESULT: ${{ needs.runtime.result }}
+        run: |
+          AUDIT_SOURCE_SHA="$(git rev-parse HEAD)" python3 infra/security/report.py report audit-results > audit-report.md
+          cat audit-report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: atlas-relatorio-seguranca
+          path: audit-report.md
+          retention-days: 14
+      - name: Falhar se a auditoria ficou incompleta ou encontrou falha de controle
+        if: needs.static.result != 'success' || needs.runtime.result != 'success'
+        run: exit 1

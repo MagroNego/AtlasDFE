@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { MinhaConta } from "./minha-conta";
 import { NotificacoesDownload } from "./notificacoes-download";
+import { FilaDownloadProvider } from "./fila-download";
 import yorozuLight from "./identidade/yorozu-light.webp";
 import yorozuDark from "./identidade/yorozu-dark.webp";
 
@@ -204,7 +205,8 @@ export default function AtlasFrame({ children }: { children: ReactNode }) {
     } finally { setBusy(false); }
   }
 
-  return <>
+  return <FilaDownloadProvider token={session?.autenticado && session.podeExportar !== false ? session.token : undefined}
+    paginaAtiva={pathname === "/downloads"} refreshSession={refreshSession}>
     <a href="#conteudo" className="pular">Ir para o conteúdo</a>
     <header className="topbar" data-autenticado={session?.autenticado === true}>
       <Link href="/" className="marca" aria-label="Atlas DFE · Consulta">
@@ -233,7 +235,7 @@ export default function AtlasFrame({ children }: { children: ReactNode }) {
               if (menu) { menu.open = false; menu.querySelector("summary")?.focus(); }
             }}><span className="amostra-tema" data-swatch={value} aria-hidden="true" />{name}</button>)}</div>
         </details>
-        {session?.autenticado && session.podeExportar !== false && <NotificacoesDownload token={session.token} />}
+        {session?.autenticado && session.podeExportar !== false && <NotificacoesDownload />}
         {session?.autenticado && <button type="button" className="secundario controle-icone" title="Minha conta"
           aria-label="Minha conta" aria-haspopup="dialog" onClick={() => setContaAberta(true)}>
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
@@ -312,5 +314,5 @@ export default function AtlasFrame({ children }: { children: ReactNode }) {
           }} />}
       </main>
     </div>
-  </>;
+  </FilaDownloadProvider>;
 }

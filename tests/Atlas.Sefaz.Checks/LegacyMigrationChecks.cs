@@ -71,6 +71,25 @@ internal static class LegacyMigrationChecks
             {
                 await Command("DROP TRIGGER atlas_qa_legacy_mismatch ON consulta_notas; DROP FUNCTION atlas_qa_legacy_mismatch()");
             }
+            await Command("""
+                INSERT INTO atlas_importacao_xml (cnpj,usuario,resultado)
+                VALUES ($1,'atlas-qa-migracao','{"Cancelamentos":1,"Cce":0}')
+                """, cnpj);
+            try
+            {
+                try
+                {
+                    await LegacyHistoryImport.ImportAsync(connection, file, cnpj, null, default);
+                    throw new Exception("A migração deveria proteger eventos dos lotes manuais.");
+                }
+                catch (InvalidDataException error) when (error.Message.Contains("cartas de correção por XML", StringComparison.Ordinal)) { }
+                if ((int?)await Query("SELECT jsonb_array_length(detalhe->'eventos') FROM consulta_notas WHERE cnpj=$1", cnpj) != 1)
+                    throw new Exception("A migração bloqueada deveria preservar os eventos da Consulta.");
+            }
+            finally
+            {
+                await Command("DELETE FROM atlas_importacao_xml WHERE cnpj=$1 AND usuario='atlas-qa-migracao'", cnpj);
+            }
             const string receiverKey = "332611" + cnpj + "550010000974021000000000";
             byte[] xml = Encoding.UTF8.GetBytes($"""
                 <nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe{receiverKey}">
@@ -84,8 +103,11 @@ internal static class LegacyMigrationChecks
             var receiver = new XmlReceiverStore(connection, cnpj);
             try
             {
-                if ((await receiver.SaveAsync("emissao", xml, default)).Situacao != "recebido")
+                var receipt = await receiver.SaveAsync("emissao", xml, default);
+                if (receipt.Situacao != "recebido")
                     throw new Exception("A nota de teste deveria chegar pelo receptor.");
+                if (receipt.AutorizacaoFiscalVerificada)
+                    throw new Exception("O recebimento do XML não deve ser registrado como autorização fiscal verificada.");
                 try
                 {
                     await LegacyHistoryImport.ImportAsync(connection, file, cnpj, null, default);

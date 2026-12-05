@@ -1,0 +1,27 @@
+env:
+  contexts:
+    - name: atlas-ficticio
+      urls: ["http://frontend:3000"]
+  parameters:
+    failOnError: true
+    failOnWarning: false
+jobs:
+  - type: passiveScan-config
+    parameters:
+      scanOnlyInScope: true
+  - type: requestor
+    requests:
+      - url: http://frontend:3000/
+        responseCode: 200
+      - url: http://frontend:3000/emissao
+        responseCode: 200
+      - url: http://frontend:3000/admin
+        responseCode: 200
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 2
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk
+      reportFile: zap.json

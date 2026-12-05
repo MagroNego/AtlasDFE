@@ -32,7 +32,7 @@ def free_port():
 
 def seed(count):
     return f"""
-TRUNCATE consulta_notas, emissao_notas;
+TRUNCATE consulta_notas, emissao_notas, atlas_downloads;
 INSERT INTO consulta_notas(cnpj,chave,numero,serie,detalhe)
 SELECT '{CNPJ}', '332611{CNPJ}55001' || lpad(i::text, 9, '0') || '1000000000',
        i, 1, jsonb_build_object(
@@ -151,6 +151,48 @@ def workbook(body):
             raise ValueError("O XLSX deveria conter quatro abas e mil notas.")
 
 
+def queued_workbooks(client, origin, consulta, samples):
+    with client.open(origin + "/api/sessao", timeout=5) as response:
+        token = json.load(response)["token"]
+    request = urllib.request.Request(
+        origin + "/api/emissao/excel?inicio=2026-11-01&fim=2026-11-01",
+        headers={"X-CSRF-TOKEN": token}, method="POST",
+    )
+    started = {}
+    for _ in range(3):
+        before = time.perf_counter()
+        with client.open(request, timeout=5) as response:
+            if response.status != 202:
+                raise ValueError("A exportação deveria entrar na fila.")
+            started[json.load(response)["id"]] = before
+
+    def wait_for_files():
+        elapsed = []
+        while started:
+            with client.open(origin + "/api/downloads", timeout=5) as response:
+                entries = json.load(response)
+            for entry in entries:
+                key = entry["id"]
+                if key not in started:
+                    continue
+                if entry["estado"] in {"falhou", "cancelado"}:
+                    raise ValueError(f"Geração na fila terminou em {entry['estado']}.")
+                if entry["estado"] == "pronto":
+                    elapsed.append((time.perf_counter() - started.pop(key)) * 1000)
+                    with client.open(origin + "/api/downloads/" + key + "/arquivo", timeout=15) as response:
+                        workbook(response.read())
+            if started:
+                if time.perf_counter() - min(started.values()) > 90:
+                    raise TimeoutError("Os arquivos não ficaram prontos em 90 segundos.")
+                time.sleep(.25)
+        return {"n": len(elapsed), "mediana_ms": round(statistics.median(elapsed), 2), "max_ms": round(max(elapsed), 2)}
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        files = pool.submit(wait_for_files)
+        search = measure(client, origin + consulta, rows("notas", 25, 1), samples, workers=4)
+        return files.result(), search
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("dll", type=Path)
@@ -164,17 +206,22 @@ def main():
     with local_atlas(options.dll.resolve()) as (run, client, origin):
         for count in options.sizes:
             run("psql", "-X", "-v", "ON_ERROR_STOP=1", input=seed(count))
+            previous_key = f"332611{CNPJ}55001{count // 2 - 25:09d}1000000000"
             scenarios = [
                 ("consulta_numero", f"/api/consulta?numero={count // 2}", rows("notas", 1, count // 2), 1),
                 ("consulta_periodo", period, rows("notas", 25, 1), 1),
                 ("consulta_concorrente", period, rows("notas", 25, 1), 4),
                 ("consulta_pagina_profunda", period + f"&pagina={count // 50}", rows("notas", 25, count // 2 - 24), 1),
+                ("consulta_pagina_profunda_cursor", period + f"&apos={previous_key}", rows("notas", 25, count // 2 - 24), 1),
                 ("emissao_periodo", "/api/emissao?inicio=2026-11-01&fim=2026-11-30", rows("notas", 100), 1),
                 ("emissao_xlsx_mil_notas", "/api/emissao/excel?inicio=2026-11-01&fim=2026-11-01", workbook, 1),
             ]
             results[count] = {name: measure(client, origin + route, verify,
                               min(options.samples, 10) if verify is workbook else options.samples, workers)
                               for name, route, verify, workers in scenarios}
+            queue, searches = queued_workbooks(client, origin, period, options.samples)
+            results[count]["emissao_xlsx_fila_tres_pedidos"] = queue
+            results[count]["consulta_com_exportacoes_na_fila"] = searches
         print(json.dumps({"os": platform.platform(), "dotnet": run("dotnet", "--version"),
                           "postgres": run("postgres", "--version"), "latencias": results}, indent=2))
 

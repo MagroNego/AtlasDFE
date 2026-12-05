@@ -4,7 +4,7 @@ import { Janela } from "../janela";
 import { SeletorArquivo } from "../seletor-arquivo";
 import { CampoData, mesParametro, periodoParam } from "../periodo";
 import Link from "next/link";
-import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { useAtlasSession } from "../atlas-frame";
 import { EventosNota, rotulosAcoes, type AcaoNota, type DetalheNota, type ResultadoConsulta } from "../eventos-nota";
 import { ItensNota, type ItemNota } from "../itens-nota";
@@ -16,6 +16,7 @@ type Detail = { chave: string } & (
   { tipo: "itens"; items: ItemNota[] }
   | { tipo: Exclude<AcaoNota, "itens">; eventos: DetalheNota | null }
 );
+type DetailRequest = { chave: string; tipo: AcaoNota; erro?: string };
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
 export default function Emissao() {
@@ -26,6 +27,8 @@ export default function Emissao() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
   const [detail, setDetail] = useState<Detail>();
+  const [detailRequest, setDetailRequest] = useState<DetailRequest>();
+  const detailController = useRef<AbortController | null>(null);
 
   async function read(query: string, next: number, signal?: AbortSignal) {
     const params = new URLSearchParams(query);
@@ -43,7 +46,9 @@ export default function Emissao() {
     setReport(await response.json());
     setFilters(query);
     setPage(next);
+    detailController.current?.abort();
     setDetail(undefined);
+    setDetailRequest(undefined);
   }
 
   useEffect(() => {
@@ -53,7 +58,10 @@ export default function Emissao() {
     }).finally(() => {
       if (!controller.signal.aborted) setBusy(false);
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      detailController.current?.abort();
+    };
   }, []);
 
   async function action(run: () => Promise<void>) {
@@ -104,15 +112,22 @@ export default function Emissao() {
     } finally { setBusy(false); }
   }
 
-  function openDetail(chave: string, tipo: Detail["tipo"]) {
+  async function openDetail(chave: string, tipo: AcaoNota) {
+    detailController.current?.abort();
     if (detail?.chave === chave && detail.tipo === tipo) {
       setDetail(undefined);
+      setDetailRequest(undefined);
       return;
     }
-    void action(async () => {
+    const controller = new AbortController();
+    detailController.current = controller;
+    const request = { chave, tipo };
+    setDetail(undefined);
+    setDetailRequest(request);
+    try {
       const url = tipo === "itens" ? `/api/emissao/${chave}/itens`
         : `/api/consulta?busca=${encodeURIComponent(chave)}`;
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: controller.signal });
       if (response.status === 401) {
         location.href = "/";
         return;
@@ -120,12 +135,18 @@ export default function Emissao() {
       if (!response.ok) throw new Error(tipo === "eventos" || tipo === "itens"
         ? `Não foi possível abrir os ${tipo}.` : `Não foi possível abrir ${rotulosAcoes[tipo]}.`);
       if (tipo === "itens") {
-        setDetail({ chave, tipo, items: await response.json() });
+        const items: ItemNota[] = await response.json();
+        if (!controller.signal.aborted) setDetail({ chave, tipo, items });
       } else {
         const result: ResultadoConsulta = await response.json();
-        setDetail({ chave, tipo, eventos: result.notas.find(note => note.chave === chave)?.detalhe ?? null });
+        if (!controller.signal.aborted)
+          setDetail({ chave, tipo, eventos: result.notas.find(note => note.chave === chave)?.detalhe ?? null });
       }
-    });
+      if (!controller.signal.aborted) setDetailRequest(undefined);
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setDetailRequest({ ...request, erro: error instanceof Error ? error.message : "Não foi possível abrir o detalhe." });
+    }
   }
 
   return <section className="tela-fiscal tela-emissao">
@@ -158,7 +179,7 @@ export default function Emissao() {
       <div className="campos-fiscais campos-emissao">
         <label>Relatório<select name="tipo"><option value="notas">Notas emitidas</option><option value="itens">Itens e impostos</option><option value="retencoes">PIS/COFINS retidos</option></select></label>
         <label>Nota, chave, empresa ou item<input name="busca" maxLength={200} placeholder="NF, chave, destinatário ou item" /></label>
-        <label>Situação<select name="situacao"><option value="">Todas</option><option value="autorizada">Autorizada</option><option value="cancelada">Cancelada</option></select></label>
+        <label>Situação<select name="situacao"><option value="">Todas</option><option value="autorizada">Sem cancelamento registrado</option><option value="cancelada">Cancelada</option></select></label>
         <CampoData name="inicio" label="Emissão de" />
         <CampoData name="fim" label="Até" />
         <label>Item<input name="item" type="search" maxLength={200} placeholder="Descrição, código ou NCM" /></label>
@@ -189,29 +210,31 @@ export default function Emissao() {
               <th scope="col" role="columnheader">Destinatário</th><th scope="col" role="columnheader">Valor</th><th scope="col" role="columnheader">Situação</th></tr></thead>
             <tbody role="rowgroup">{report.notas.map(note => {
               const activeDetail = detail?.chave === note.chave ? detail : undefined;
+              const request = detailRequest?.chave === note.chave ? detailRequest : undefined;
+              const expanded = activeDetail?.tipo ?? request?.tipo;
               const detailId = `emissao-detalhe-${note.chave}`;
               return <Fragment key={note.chave}>
                 <tr role="row" className={activeDetail ? "emissao-nota aberta" : "emissao-nota"}>
                   <td role="cell">
                     <div className="acoes-nota emissao-acoes">
-                      <button type="button" className="secundario compacto acao-nota" disabled={busy} aria-expanded={activeDetail?.tipo === "itens"}
-                        aria-controls={activeDetail?.tipo === "itens" ? detailId : undefined}
+                      <button type="button" className="secundario compacto acao-nota" disabled={request?.tipo === "itens" && !request.erro} aria-expanded={expanded === "itens"}
+                        aria-controls={expanded === "itens" ? detailId : undefined}
                         aria-label={`Itens (${note.itens})`}
                         onClick={() => openDetail(note.chave, "itens")}>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg>
                         Itens
                       </button>
-                      <button type="button" className="secundario compacto acao-nota" disabled={busy} aria-expanded={activeDetail?.tipo === "eventos"}
-                        aria-controls={activeDetail?.tipo === "eventos" ? detailId : undefined}
+                      <button type="button" className="secundario compacto acao-nota" disabled={request?.tipo === "eventos" && !request.erro} aria-expanded={expanded === "eventos"}
+                        aria-controls={expanded === "eventos" ? detailId : undefined}
                         aria-label={`Eventos da NF-e ${note.numero}, série ${note.serie}`}
                         onClick={() => openDetail(note.chave, "eventos")}>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-3M9 2h6v4H9zM8 13l3 3 5-6" /></svg>
                         Eventos
                       </button>
                       {(["cce", "cte"] as const).map(tipo => (tipo === "cce" ? note.temCce : note.temCte) &&
-                        <button key={tipo} type="button" className="secundario compacto acao-nota" disabled={busy}
-                          aria-expanded={activeDetail?.tipo === tipo}
-                          aria-controls={activeDetail?.tipo === tipo ? detailId : undefined}
+                        <button key={tipo} type="button" className="secundario compacto acao-nota" disabled={request?.tipo === tipo && !request.erro}
+                          aria-expanded={expanded === tipo}
+                          aria-controls={expanded === tipo ? detailId : undefined}
                           aria-label={`${rotulosAcoes[tipo]} da NF-e ${note.numero}, série ${note.serie}`}
                           onClick={() => openDetail(note.chave, tipo)}>{rotulosAcoes[tipo]}</button>)}
                     </div>
@@ -221,8 +244,13 @@ export default function Emissao() {
                   <td role="cell" className="numero">{note.emissao.split("-").reverse().join("/")}</td>
                   <td role="cell">{note.destinatario}</td>
                   <td role="cell" className="numero">{currency.format(note.valor)}</td>
-                  <td role="cell">{note.cancelada ? <span className="selo selo-cancelado">Cancelada</span> : "Autorizada"}</td>
+                  <td role="cell">{note.cancelada ? <span className="selo selo-cancelado">Cancelada</span> : "Sem cancelamento registrado"}</td>
                 </tr>
+                {request && <tr role="row" className="linha-detalhe" id={detailId}>
+                  <td role="cell" colSpan={7}>
+                    <p role={request.erro ? "alert" : "status"}>{request.erro ?? `Carregando ${rotulosAcoes[request.tipo]}…`}</p>
+                  </td>
+                </tr>}
                 {activeDetail && activeDetail.tipo !== "itens" && <tr key={activeDetail.tipo} role="row" className="linha-detalhe" id={detailId}>
                   <td role="cell" colSpan={7}>
                     {activeDetail.eventos ? <EventosNota detalhe={activeDetail.eventos} tipo={activeDetail.tipo} />
